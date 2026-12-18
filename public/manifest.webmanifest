@@ -1,0 +1,22 @@
+{
+  "name": "NIGHTCORE STUDIO",
+  "short_name": "Nightcore Studio",
+  "description": "An Audio Transformation Studio — 100% client-side Nightcore maker, visualizer, and music video creator.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050811",
+  "theme_color": "#050811",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
