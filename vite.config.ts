@@ -7,4 +7,16 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'state-storage': ['dexie', 'zustand'],
+          'media-dsp': ['mp4-muxer', 'soundtouchjs', '@breezystack/lamejs'],
+          'ui-icons': ['lucide-react'],
+        },
+      },
+    },
+  },
 });
