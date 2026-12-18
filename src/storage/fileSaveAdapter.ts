@@ -20,9 +20,16 @@ interface FileSystemFileHandleLike {
 
 type ShowSaveFilePickerFn = (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandleLike>;
 
+const MIME_ESSENCE_RE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
+
 function extractFileExtension(fileName: string): string | null {
   const match = /\.[a-z0-9]+$/i.exec(fileName.trim());
   return match ? match[0].toLowerCase() : null;
+}
+
+function extractMimeEssence(mimeType: string): string | null {
+  const essence = mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return MIME_ESSENCE_RE.test(essence) ? essence : null;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -77,12 +84,13 @@ export async function saveBlobToDisk(
 
   if (typeof maybePicker === 'function') {
     const extension = extractFileExtension(suggestedName);
+    const mimeEssence = extractMimeEssence(mimeType);
     const pickerOptions: SaveFilePickerOptions = { suggestedName };
-    if (mimeType && extension) {
+    if (mimeEssence && extension) {
       pickerOptions.types = [
         {
           description: 'Media file',
-          accept: { [mimeType]: [extension] },
+          accept: { [mimeEssence]: [extension] },
         },
       ];
     }

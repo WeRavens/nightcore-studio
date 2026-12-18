@@ -92,4 +92,52 @@ describe('fileSaveAdapter', () => {
     expect(result).toBe('download');
     expect(createObjectURL).toHaveBeenCalledWith(blob);
   });
+
+  it('strips codec parameters from mimeType when building showSaveFilePicker types', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const picker = vi.fn().mockResolvedValue({
+      createWritable: vi.fn().mockResolvedValue({ write, close, abort }),
+    });
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: picker,
+    });
+
+    const blob = new Blob(['webm-content'], { type: 'video/webm;codecs=vp9,opus' });
+    const result = await saveBlobToDisk(blob, 'video.webm', 'video/webm;codecs=vp9,opus');
+
+    expect(result).toBe('picker');
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: 'video.webm',
+      types: [
+        {
+          description: 'Media file',
+          accept: { 'video/webm': ['.webm'] },
+        },
+      ],
+    });
+  });
+
+  it('omits picker types when mimeType is not a valid type/subtype essence', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const picker = vi.fn().mockResolvedValue({
+      createWritable: vi.fn().mockResolvedValue({ write, close, abort }),
+    });
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: picker,
+    });
+
+    const blob = new Blob(['raw-content']);
+    const result = await saveBlobToDisk(blob, 'output.bin', 'invalid-mime');
+
+    expect(result).toBe('picker');
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: 'output.bin',
+    });
+  });
 });
