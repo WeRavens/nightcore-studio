@@ -14,6 +14,7 @@ import type {
   Mp3BitrateOption,
   SampleRateOption,
 } from '../types/studio';
+import { encodeFlacPcm } from './flacEncoder';
 import { encodeMp3Pcm } from './mp3Encoder';
 import { encodeWav16Bit } from './wavEncoder';
 
@@ -32,6 +33,7 @@ export interface AudioExportOptions {
   saveToLibrary?: boolean;
   projectId?: string | null;
   libraryTitle?: string;
+  bypassEditorDsp?: boolean;
   onProgress?: (progress: number, stage?: AudioExportStage) => void;
 }
 
@@ -65,19 +67,55 @@ export function buildDefaultExportFilename(
   return `${sanitizeBaseTrackName(trackName)} [Nightcore].${format}`;
 }
 
-/** Ensure an export filename ends with the selected `.mp3` or `.wav` extension. */
+/** Ensure an export filename ends with the selected `.mp3`, `.wav`, or `.flac` extension. */
 export function ensureExportExtension(fileName: string, format: AudioExportFormat): string {
   const trimmed = fileName.trim().replace(INVALID_FILENAME_CHARS_RE, '_');
   if (!trimmed) {
     return `Nightcore Track [Nightcore].${format}`;
   }
-  const stripped = trimmed.replace(/\.(mp3|wav)$/i, '');
+  const stripped = trimmed.replace(/\.(mp3|wav|flac)$/i, '');
   return `${stripped || 'Nightcore Track'}.${format}`;
 }
 
+async function resampleBufferWithoutDsp(
+  buffer: AudioBuffer,
+  targetSampleRate: number,
+): Promise<AudioBuffer> {
+  const safeTargetRate =
+    Number.isFinite(targetSampleRate) && targetSampleRate > 0
+      ? Math.round(targetSampleRate)
+      : buffer.sampleRate;
+  if (buffer.sampleRate === safeTargetRate || buffer.length === 0) {
+    return buffer;
+  }
+  const sourceDuration =
+    Number.isFinite(buffer.duration) && buffer.duration > 0
+      ? buffer.duration
+      : buffer.length / buffer.sampleRate;
+  const targetLength = Math.max(1, Math.ceil(sourceDuration * safeTargetRate));
+  const channelCount = Math.max(1, buffer.numberOfChannels);
+  const offlineCtx = new OfflineAudioContext(channelCount, targetLength, safeTargetRate);
+  const source = offlineCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(offlineCtx.destination);
+  source.start(0);
+  return offlineCtx.startRendering();
+}
+
+function getExportMimeType(format: AudioExportFormat): string {
+  if (format === 'wav') {
+    return 'audio/wav';
+  }
+  if (format === 'flac') {
+    return 'audio/flac';
+  }
+  return 'audio/mpeg';
+}
+
 /**
- * Render transformed Nightcore audio offline, encode to 16-bit WAV or MP3,
- * trigger browser save/download, and optionally persist the export to My Library.
+ * Render transformed Nightcore audio offline (or pass through directly when `bypassEditorDsp` is true),
+ * encode to 16-bit WAV, lossless FLAC, or MP3, trigger browser save/download, and optionally persist
+ * the export to My Library.
  */
 export async function exportAudioProject(
   options: AudioExportOptions,
@@ -95,11 +133,14 @@ export async function exportAudioProject(
     saveToLibrary = true,
     projectId = null,
     libraryTitle,
+    bypassEditorDsp = false,
     onProgress,
   } = options;
 
   onProgress?.(0.05, 'rendering');
-  const renderedBuffer = await renderTransformedAudio(buffer, params, sampleRate);
+  const renderedBuffer = bypassEditorDsp
+    ? await resampleBufferWithoutDsp(buffer, sampleRate)
+    : await renderTransformedAudio(buffer, params, sampleRate);
   onProgress?.(0.25, 'encoding');
 
   const channels: Float32Array[] = [];
@@ -111,6 +152,11 @@ export async function exportAudioProject(
   if (format === 'wav') {
     blob = encodeWav16Bit(channels, renderedBuffer.sampleRate);
     onProgress?.(0.85, 'saving');
+  } else if (format === 'flac') {
+    blob = await encodeFlacPcm(channels, renderedBuffer.sampleRate, (encodeRatio) => {
+      onProgress?.(0.25 + encodeRatio * 0.6, 'encoding');
+    });
+    onProgress?.(0.85, 'saving');
   } else {
     blob = await encodeMp3Pcm(channels, renderedBuffer.sampleRate, bitrateKbps, (encodeRatio) => {
       onProgress?.(0.25 + encodeRatio * 0.6, 'encoding');
@@ -119,14 +165,14 @@ export async function exportAudioProject(
   }
 
   const resolvedFileName = ensureExportExtension(fileName, format);
-  const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+  const mimeType = getExportMimeType(format);
 
   let savedToLibrary = false;
   let libraryWarning: string | undefined;
 
   if (saveToLibrary) {
     const resolvedTitle =
-      libraryTitle?.trim() || resolvedFileName.replace(/\.(mp3|wav)$/i, '');
+      libraryTitle?.trim() || resolvedFileName.replace(/\.(mp3|wav|flac)$/i, '');
     try {
       await useLibraryStore.getState().saveLibraryItem({
         projectId,
