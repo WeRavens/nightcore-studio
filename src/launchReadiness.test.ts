@@ -24,6 +24,7 @@ describe('WeRavens launch readiness', () => {
       'public/og-image.png',
       'public/apple-touch-icon.png',
       'public/icon-512.png',
+      '.github/workflows/ci-deploy.yml',
     ];
     for (const file of requiredFiles) {
       expect(existsSync(file), `Missing ${file}`).toBe(true);
@@ -34,6 +35,8 @@ describe('WeRavens launch readiness', () => {
 
     const headers = readFileSync('public/_headers', 'utf8');
     expect(headers).toContain('X-Content-Type-Options: nosniff');
+    expect(headers).toContain('/sw.js');
+    expect(headers).toContain('must-revalidate');
     expect(headers).not.toContain('Cross-Origin-Embedder-Policy');
   });
 });
