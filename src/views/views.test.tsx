@@ -582,13 +582,13 @@ describe('Studio Shell & Non-Editor Views', () => {
   });
 
   describe('AudioToolsView', () => {
-    it('renders Coming Soon MVP 6 audio tools preview cards and navigation back to Editor', () => {
+    it('renders tabbed Audio Tools workspace and navigation back to Editor', () => {
       render(<AudioToolsView />);
 
       expect(screen.getByRole('heading', { name: /Audio Tools/i })).toBeInTheDocument();
-      expect(screen.getAllByText(/Coming Soon/i).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText(/Stem Separation/i)).toBeInTheDocument();
-      expect(screen.getByText(/Batch/i)).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Trim & Fade/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Loudness Normalizer/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Batch Nightcore/i })).toBeInTheDocument();
 
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: /Open Nightcore Editor/i }));
