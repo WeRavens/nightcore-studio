@@ -10,16 +10,24 @@ export interface ToastMessage {
   createdAt: number;
 }
 
+export interface ExportModalOverride {
+  buffer: AudioBuffer;
+  title: string;
+  bypassEditorDsp: boolean;
+}
+
 export interface UiState {
   activeRoute: NavRoute;
   projectId: string | null;
   projectName: string;
   isExportModalOpen: boolean;
+  exportOverride: ExportModalOverride | null;
   toasts: ToastMessage[];
   setRoute: (route: NavRoute) => void;
   setProjectId: (projectId: string | null) => void;
   setProjectName: (projectName: string) => void;
   setExportModalOpen: (isOpen: boolean) => void;
+  openExportModalWithOverride: (override: ExportModalOverride) => void;
   addToast: (message: string, variant?: ToastVariant) => string;
   dismissToast: (id: string) => void;
   clearToasts: () => void;
@@ -38,6 +46,7 @@ export const useUiStore = create<UiState>()((set) => ({
   projectId: null,
   projectName: 'Untitled Project',
   isExportModalOpen: false,
+  exportOverride: null,
   toasts: [],
 
   setRoute: (activeRoute) => set({ activeRoute }),
@@ -46,7 +55,17 @@ export const useUiStore = create<UiState>()((set) => ({
 
   setProjectName: (projectName) => set({ projectName }),
 
-  setExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
+  setExportModalOpen: (isExportModalOpen) =>
+    set((state) => ({
+      isExportModalOpen,
+      exportOverride: isExportModalOpen ? state.exportOverride : null,
+    })),
+
+  openExportModalWithOverride: (exportOverride) =>
+    set({
+      exportOverride,
+      isExportModalOpen: true,
+    }),
 
   addToast: (message, variant = 'info') => {
     const id = createToastId();

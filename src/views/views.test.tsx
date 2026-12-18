@@ -71,6 +71,7 @@ describe('Studio Shell & Non-Editor Views', () => {
       projectId: null,
       projectName: 'Untitled Project',
       isExportModalOpen: false,
+      exportOverride: null,
       toasts: [],
     });
     useLibraryStore.setState({
@@ -82,6 +83,8 @@ describe('Studio Shell & Non-Editor Views', () => {
     });
     useAudioStore.setState({
       buffer: null,
+      originalBuffer: null,
+      isBufferModified: false,
       audioBlob: null,
       fileName: null,
       duration: 0,
@@ -101,7 +104,7 @@ describe('Studio Shell & Non-Editor Views', () => {
   });
 
   describe('Sidebar, TopHeader & StudioShell', () => {
-    it('Sidebar renders all 7 navigation items including Audio Tools with Soon badge and storage meter', () => {
+    it('Sidebar renders all 7 navigation items including active Audio Tools without Soon badge and storage meter', () => {
       useLibraryStore.setState({
         storageUsage: {
           usedBytes: 50 * 1024 * 1024,
@@ -126,10 +129,14 @@ describe('Studio Shell & Non-Editor Views', () => {
       }
 
       const audioToolsButton = screen.getByRole('button', { name: /Audio Tools/i });
-      expect(audioToolsButton).toHaveTextContent(/Soon/i);
+      expect(audioToolsButton).not.toHaveTextContent(/Soon/i);
 
       const dashboardButton = screen.getByRole('button', { name: /Dashboard/i });
       expect(dashboardButton).toHaveAttribute('aria-current', 'page');
+
+      fireEvent.click(audioToolsButton);
+      expect(useUiStore.getState().activeRoute).toBe('audio-tools');
+      expect(audioToolsButton).toHaveAttribute('aria-current', 'page');
 
       fireEvent.click(screen.getByRole('button', { name: /Presets/i }));
       expect(useUiStore.getState().activeRoute).toBe('presets');

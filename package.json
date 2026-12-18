@@ -13,6 +13,7 @@
     "@breezystack/lamejs": "^1.2.7",
     "@soundtouchjs/audio-worklet": "^2.1.1",
     "dexie": "^4.4.0",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.511.0",
     "mp4-muxer": "^5.2.2",
     "react": "^19.1.0",
