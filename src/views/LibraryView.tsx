@@ -59,27 +59,26 @@ export function LibraryView() {
   const isMountedRef = useRef(true);
   const previewRequestIdRef = useRef(0);
 
-  useEffect(() => {
-    activePreviewUrlRef.current = preview?.url ?? null;
-  }, [preview]);
+  const clearActivePreviewUrl = () => {
+    if (activePreviewUrlRef.current) {
+      revokeObjectUrlSafely(activePreviewUrlRef.current);
+      activePreviewUrlRef.current = null;
+    }
+  };
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
       previewRequestIdRef.current++;
-      revokeObjectUrlSafely(activePreviewUrlRef.current);
+      clearActivePreviewUrl();
     };
   }, []);
 
   const stopPreview = () => {
     previewRequestIdRef.current++;
-    setPreview((current) => {
-      if (current) {
-        revokeObjectUrlSafely(current.url);
-      }
-      return null;
-    });
+    clearActivePreviewUrl();
+    setPreview(null);
   };
 
   const filteredItems = useMemo(() => {
@@ -111,12 +110,9 @@ export function LibraryView() {
         return;
       }
       const nextUrl = URL.createObjectURL(blob);
-      setPreview((current) => {
-        if (current) {
-          revokeObjectUrlSafely(current.url);
-        }
-        return { itemId: item.id, url: nextUrl, type: item.type };
-      });
+      clearActivePreviewUrl();
+      activePreviewUrlRef.current = nextUrl;
+      setPreview({ itemId: item.id, url: nextUrl, type: item.type });
     } catch (err) {
       if (isMountedRef.current && requestId === previewRequestIdRef.current) {
         addToast(

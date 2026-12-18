@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom/vitest';
+import { StrictMode } from 'react';
 import {
   act,
   cleanup,
@@ -135,6 +136,9 @@ describe('Studio Shell & Non-Editor Views', () => {
 
       expect(screen.getByText(/Local Storage/i)).toBeInTheDocument();
       expect(screen.getByText(/50\.0 MB/i)).toBeInTheDocument();
+
+      const sidebarAside = screen.getByLabelText('Studio sidebar');
+      expect(sidebarAside).toHaveClass('lg:sticky', 'lg:top-0', 'lg:h-screen');
     });
 
     it('TopHeader renders editable project name, BPM badge, A/B Comparison toggle, Save, and Export buttons', async () => {
@@ -433,6 +437,71 @@ describe('Studio Shell & Non-Editor Views', () => {
       await waitFor(() => {
         expect(deleteSpy).toHaveBeenCalledWith('lib-1');
       });
+    });
+
+    it('revokes preview Object URLs once under StrictMode, on switch, and on unmount', async () => {
+      const itemA: LibraryItemRecord = {
+        id: 'lib-a',
+        projectId: 'proj-1',
+        title: 'Track A',
+        type: 'audio',
+        format: 'mp3',
+        blobId: 'blob-a',
+        sizeBytes: 1024,
+        duration: 60,
+        createdAt: 1700000000000,
+      };
+      const itemB: LibraryItemRecord = {
+        id: 'lib-b',
+        projectId: 'proj-1',
+        title: 'Track B',
+        type: 'video',
+        format: 'mp4',
+        blobId: 'blob-b',
+        sizeBytes: 2048,
+        duration: 60,
+        createdAt: 1700000001000,
+      };
+      useLibraryStore.setState({ libraryItems: [itemA, itemB] });
+
+      vi.spyOn(studioStorage, 'loadLibraryBlob').mockResolvedValue(
+        new Blob(['media'], { type: 'audio/mpeg' }),
+      );
+      const createUrlSpy = vi
+        .fn()
+        .mockReturnValueOnce('blob:strict-1')
+        .mockReturnValueOnce('blob:strict-2');
+      const revokeUrlSpy = vi.fn();
+      vi.stubGlobal('URL', {
+        ...URL,
+        createObjectURL: createUrlSpy,
+        revokeObjectURL: revokeUrlSpy,
+      });
+
+      const { unmount } = render(
+        <StrictMode>
+          <LibraryView />
+        </StrictMode>,
+      );
+
+      const previewButtons = screen.getAllByRole('button', { name: /Preview/i });
+      fireEvent.click(previewButtons[0]);
+      await waitFor(() => {
+        expect(createUrlSpy).toHaveBeenCalledTimes(1);
+      });
+
+      // Switch to Track B preview: Track A URL revoked exactly once
+      fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+      await waitFor(() => {
+        expect(createUrlSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(revokeUrlSpy).toHaveBeenCalledTimes(1);
+      expect(revokeUrlSpy).toHaveBeenNthCalledWith(1, 'blob:strict-1');
+
+      // Unmount while Track B is active: Track B URL revoked cleanly
+      unmount();
+      expect(revokeUrlSpy).toHaveBeenCalledTimes(2);
+      expect(revokeUrlSpy).toHaveBeenNthCalledWith(2, 'blob:strict-2');
     });
   });
 
