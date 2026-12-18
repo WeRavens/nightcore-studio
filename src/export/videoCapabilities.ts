@@ -28,14 +28,15 @@ const WEBM_MIME_CANDIDATES = [
 ] as const;
 
 const HIGH_DEMAND_VIDEO_CODECS = [
+  'avc1.42002a',
   'avc1.4d002a',
   'avc1.64002a',
-  'avc1.42002a',
   'avc1.42001f',
 ] as const;
 
 const STANDARD_VIDEO_CODECS = [
   'avc1.42001f',
+  'avc1.42002a',
   'avc1.4d002a',
   'avc1.4d001f',
   'avc1.64001f',
@@ -95,7 +96,14 @@ async function findSupportedVideoConfig(
   const highDemand = Math.max(width, height) > 1280 || fps > 30;
   const codecs = highDemand ? HIGH_DEMAND_VIDEO_CODECS : STANDARD_VIDEO_CODECS;
 
-  for (const includeAvcFormat of [true, false]) {
+  const optionSets: Array<Pick<VideoEncoderConfig, 'latencyMode' | 'avc'>> = [
+    { latencyMode: 'realtime', avc: { format: 'avc' } },
+    { latencyMode: 'realtime' },
+    { avc: { format: 'avc' } },
+    {},
+  ];
+
+  for (const extra of optionSets) {
     for (const codec of codecs) {
       const candidate: VideoEncoderConfig = {
         codec,
@@ -103,7 +111,7 @@ async function findSupportedVideoConfig(
         height,
         bitrate,
         framerate: fps,
-        ...(includeAvcFormat ? { avc: { format: 'avc' } } : {}),
+        ...extra,
       };
       try {
         const support = await VideoEncoder.isConfigSupported(candidate);

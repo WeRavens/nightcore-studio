@@ -6,6 +6,7 @@ import type { EditorParams, VideoConfig, VisualizerConfig } from '../types/studi
 import {
   detectVideoExportStrategy,
   getVideoDimensions,
+  resolveWebCodecsConfigs,
 } from './videoCapabilities';
 import {
   exportMusicVideo,
@@ -209,7 +210,10 @@ function installWebCodecsMocks() {
       this.state = 'configured';
     });
 
-    readonly encode = vi.fn((frame: MockVideoFrame, options?: VideoEncoderEncodeOptions) => {
+    protected emitVideo(
+      frame: { timestamp: number; duration: number },
+      options?: VideoEncoderEncodeOptions,
+    ): void {
       const chunk = new MockEncodedVideoChunk({
         type: options?.keyFrame ? 'key' : 'delta',
         timestamp: frame.timestamp,
@@ -230,7 +234,16 @@ function installWebCodecsMocks() {
         : undefined;
       this.emittedDecoderConfig = true;
       this.output(chunk, meta);
-    });
+    }
+
+    readonly encode = vi.fn(
+      (
+        frame: { timestamp: number; duration: number },
+        options?: VideoEncoderEncodeOptions,
+      ) => {
+        this.emitVideo(frame, options);
+      },
+    );
 
     readonly flush = vi.fn(async () => {});
     readonly close = vi.fn(() => {
@@ -260,7 +273,11 @@ function installWebCodecsMocks() {
       this.state = 'configured';
     });
 
-    readonly encode = vi.fn((data: MockAudioData) => {
+    protected emitAudio(data: {
+      timestamp: number;
+      numberOfFrames: number;
+      sampleRate: number;
+    }): void {
       const chunk = new MockEncodedAudioChunk({
         type: 'key',
         timestamp: data.timestamp,
@@ -280,7 +297,13 @@ function installWebCodecsMocks() {
         : undefined;
       this.emittedDecoderConfig = true;
       this.output(chunk, meta);
-    });
+    }
+
+    readonly encode = vi.fn(
+      (data: { timestamp: number; numberOfFrames: number; sampleRate: number }) => {
+        this.emitAudio(data);
+      },
+    );
 
     readonly flush = vi.fn(async () => {});
     readonly close = vi.fn(() => {
@@ -693,5 +716,156 @@ describe('videoCapabilities & videoExporter', () => {
     expect(mockVideoTrack.stop).toHaveBeenCalled();
     expect(mockAudioTrack.stop).toHaveBeenCalled();
     expect(mockAudioCtx.close).toHaveBeenCalled();
+  });
+
+  it('prioritizes Constrained Baseline avc1.42002a with latencyMode realtime for 1080p/60fps', async () => {
+    const mocks = installWebCodecsMocks();
+
+    const configs1080p60 = await resolveWebCodecsConfigs(1920, 1080, 60, 48000);
+    expect(configs1080p60).not.toBeNull();
+    expect(configs1080p60!.video.codec).toBe('avc1.42002a');
+    expect(configs1080p60!.video.latencyMode).toBe('realtime');
+    expect(configs1080p60!.video.avc).toEqual({ format: 'avc' });
+    expect(mocks.MockVideoEncoder.isConfigSupported).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codec: 'avc1.42002a',
+        latencyMode: 'realtime',
+      }),
+    );
+
+    const configs720p30 = await resolveWebCodecsConfigs(1280, 720, 30, 44100);
+    expect(configs720p30).not.toBeNull();
+    expect(configs720p30!.video.codec).toBe('avc1.42001f');
+    expect(configs720p30!.video.latencyMode).toBe('realtime');
+  });
+
+  it('loops on encoder queue backpressure while encodeQueueSize remains at or above the cap', async () => {
+    const mocks = installWebCodecsMocks();
+    let maxVideoQueueSeenDuringEncode = 0;
+    let maxAudioQueueSeenDuringEncode = 0;
+    let videoDequeueWaitCount = 0;
+    let audioDequeueWaitCount = 0;
+
+    class BackpressureVideoEncoder extends mocks.MockVideoEncoder {
+      private listeners = new Map<string, Set<() => void>>();
+
+      override addEventListener = vi.fn((type: string, cb: () => void) => {
+        if (!this.listeners.has(type)) {
+          this.listeners.set(type, new Set());
+        }
+        this.listeners.get(type)!.add(cb);
+
+        // First dequeue event fires while queue is still >= 8 so a single-pass `if` would fail,
+        // then second event drains the queue to 4 so the `while` loop lets encoding proceed.
+        if (type === 'dequeue') {
+          videoDequeueWaitCount++;
+          if (videoDequeueWaitCount === 1) {
+            setTimeout(() => {
+              this.encodeQueueSize = 8;
+              this.emit('dequeue');
+            }, 0);
+          } else {
+            setTimeout(() => {
+              this.encodeQueueSize = 4;
+              this.emit('dequeue');
+            }, 0);
+          }
+        }
+      });
+
+      override removeEventListener = vi.fn((type: string, cb: () => void) => {
+        this.listeners.get(type)?.delete(cb);
+      });
+
+      private emit(type: string) {
+        const cbs = Array.from(this.listeners.get(type) ?? []);
+        for (const cb of cbs) {
+          this.listeners.get(type)?.delete(cb);
+          cb();
+        }
+      }
+
+      override encode = vi.fn(
+        (
+          frame: { timestamp: number; duration: number },
+          options?: VideoEncoderEncodeOptions,
+        ) => {
+          if (this.encodeQueueSize > maxVideoQueueSeenDuringEncode) {
+            maxVideoQueueSeenDuringEncode = this.encodeQueueSize;
+          }
+          this.encodeQueueSize += 4;
+          this.emitVideo(frame, options);
+        },
+      );
+    }
+
+    class BackpressureAudioEncoder extends mocks.MockAudioEncoder {
+      private listeners = new Map<string, Set<() => void>>();
+
+      override addEventListener = vi.fn((type: string, cb: () => void) => {
+        if (!this.listeners.has(type)) {
+          this.listeners.set(type, new Set());
+        }
+        this.listeners.get(type)!.add(cb);
+
+        if (type === 'dequeue') {
+          audioDequeueWaitCount++;
+          if (audioDequeueWaitCount === 1) {
+            setTimeout(() => {
+              this.encodeQueueSize = 32;
+              this.emit('dequeue');
+            }, 0);
+          } else {
+            setTimeout(() => {
+              this.encodeQueueSize = 16;
+              this.emit('dequeue');
+            }, 0);
+          }
+        }
+      });
+
+      override removeEventListener = vi.fn((type: string, cb: () => void) => {
+        this.listeners.get(type)?.delete(cb);
+      });
+
+      private emit(type: string) {
+        const cbs = Array.from(this.listeners.get(type) ?? []);
+        for (const cb of cbs) {
+          this.listeners.get(type)?.delete(cb);
+          cb();
+        }
+      }
+
+      override encode = vi.fn(
+        (data: { timestamp: number; numberOfFrames: number; sampleRate: number }) => {
+          if (this.encodeQueueSize > maxAudioQueueSeenDuringEncode) {
+            maxAudioQueueSeenDuringEncode = this.encodeQueueSize;
+          }
+          this.encodeQueueSize += 16;
+          this.emitAudio(data);
+        },
+      );
+    }
+
+    vi.stubGlobal('VideoEncoder', BackpressureVideoEncoder);
+    vi.stubGlobal('AudioEncoder', BackpressureAudioEncoder);
+
+    // 0.2s @ 44100 Hz -> 6 video frames (hits >= 8 after 2 frames) and 3 audio chunks (>= 32 after 2 chunks)
+    const rendered = createMockAudioBuffer(44100, 8820);
+    vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
+
+    const result = await exportMusicVideo({
+      buffer: createMockAudioBuffer(44100, 8820),
+      params: makeParams(),
+      visualizerConfig: makeVisualizerConfig(),
+      videoConfig: makeVideoConfig({ fps: 30 }),
+      sampleRate: 44100,
+    });
+
+    expect(result.format).toBe('mp4');
+    expect(videoDequeueWaitCount).toBeGreaterThanOrEqual(2);
+    expect(audioDequeueWaitCount).toBeGreaterThanOrEqual(2);
+    expect(maxVideoQueueSeenDuringEncode).toBeLessThan(8);
+    expect(maxAudioQueueSeenDuringEncode).toBeLessThan(32);
   });
 });

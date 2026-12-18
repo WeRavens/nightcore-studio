@@ -281,6 +281,27 @@ function waitForEncoderDequeue(
   });
 }
 
+async function waitForEncoderQueueSpace(
+  encoder: EventTarget & { encodeQueueSize?: number; state?: string },
+  maxQueueSize: number,
+  signal: AbortSignal | undefined,
+  getError: () => Error | null,
+): Promise<void> {
+  while (
+    (encoder.encodeQueueSize ?? 0) >= maxQueueSize &&
+    encoder.state === 'configured' &&
+    !getError() &&
+    !signal?.aborted
+  ) {
+    await waitForEncoderDequeue(encoder, signal);
+  }
+  throwIfAborted(signal);
+  const err = getError();
+  if (err) {
+    throw err;
+  }
+}
+
 async function raceWithAbort<T>(
   promise: Promise<T>,
   signal?: AbortSignal,
@@ -414,13 +435,12 @@ async function exportWithWebCodecs(
         throw encoderError;
       }
 
-      if ((videoEncoder.encodeQueueSize ?? 0) >= MAX_VIDEO_QUEUE_SIZE) {
-        await waitForEncoderDequeue(videoEncoder, signal);
-        throwIfAborted(signal);
-        if (encoderError) {
-          throw encoderError;
-        }
-      }
+      await waitForEncoderQueueSpace(
+        videoEncoder,
+        MAX_VIDEO_QUEUE_SIZE,
+        signal,
+        () => encoderError,
+      );
 
       const timeSeconds = frameIndex / fps;
       const { frequencyData, timeDomainData } = computeFrameSpectrumAndWave(
@@ -476,13 +496,12 @@ async function exportWithWebCodecs(
         throw encoderError;
       }
 
-      if ((audioEncoder.encodeQueueSize ?? 0) >= MAX_AUDIO_QUEUE_SIZE) {
-        await waitForEncoderDequeue(audioEncoder, signal);
-        throwIfAborted(signal);
-        if (encoderError) {
-          throw encoderError;
-        }
-      }
+      await waitForEncoderQueueSpace(
+        audioEncoder,
+        MAX_AUDIO_QUEUE_SIZE,
+        signal,
+        () => encoderError,
+      );
 
       const chunkFrames = Math.min(AUDIO_CHUNK_FRAMES, totalSamples - offset);
       const planar = new Float32Array(chunkFrames * 2);
