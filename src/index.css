@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  --bg-deep: #050811;
+  --bg-navy: #0B1222;
+  --bg-elevated: #111B30;
+  --border-subtle: rgba(56, 189, 248, 0.14);
+  --primary-blue: #2563EB;
+  --primary-blue-bright: #3B82F6;
+  --accent-cyan: #06B6D4;
+  --accent-cyan-bright: #22D3EE;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@theme {
+  --color-bg-deep: #050811;
+  --color-bg-navy: #0B1222;
+  --color-bg-elevated: #111B30;
+  --color-primary-blue: #2563EB;
+  --color-primary-blue-bright: #3B82F6;
+  --color-accent-cyan: #06B6D4;
+  --color-accent-cyan-bright: #22D3EE;
+  --color-text-primary: #F1F5F9;
+  --color-text-secondary: #94A3B8;
+
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

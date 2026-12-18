@@ -1,0 +1,114 @@
+export const DEFAULT_EQ_FREQUENCIES = [60, 250, 1000, 4000, 12000] as const;
+
+export type NavRoute =
+  | 'dashboard'
+  | 'editor'
+  | 'video-maker'
+  | 'projects'
+  | 'library'
+  | 'presets'
+  | 'audio-tools';
+
+export type VisualizerMode =
+  | 'spectrum'
+  | 'bars'
+  | 'circular'
+  | 'beat'
+  | 'waveform';
+
+export type VisualizerColorScheme = 'electric-blue' | 'cyan-ice' | 'dual-glow';
+
+export type VideoAspectRatio = '16:9' | '9:16';
+
+export type VideoResolution = '720p' | '1080p';
+
+export type VideoFps = 30 | 60;
+
+export type AudioExportFormat = 'mp3' | 'wav';
+
+export type SampleRateOption = 44100 | 48000;
+
+export type Mp3BitrateOption = 128 | 192 | 256 | 320;
+
+export interface EditorParams {
+  linked: boolean;
+  speed: number;
+  pitchSemitones: number;
+  volume: number;
+  bassDb: number;
+  trebleDb: number;
+  reverbMix: number;
+  reverbDecay: number;
+  eqEnabled: boolean;
+  eqBands: [number, number, number, number, number];
+  activePresetId: string | null;
+}
+
+export interface VisualizerConfig {
+  mode: VisualizerMode;
+  colorScheme: VisualizerColorScheme;
+  dimPercent: number;
+  blurPx: number;
+  beatZoom: boolean;
+}
+
+export interface VideoConfig {
+  aspectRatio: VideoAspectRatio;
+  resolution: VideoResolution;
+  fps: VideoFps;
+  title: string;
+  subtitle: string;
+  textPosition: 'top' | 'bottom';
+}
+
+export interface PresetDefinition {
+  id: string;
+  name: string;
+  description: string;
+  params: Omit<EditorParams, 'activePresetId'>;
+}
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  sourceFileName: string;
+  audioBlobId: string;
+  artworkBlobId?: string | null;
+  duration: number;
+  originalBpm: number | null;
+  params: EditorParams;
+  visualizerConfig: VisualizerConfig;
+  videoConfig: VideoConfig;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LibraryItemRecord {
+  id: string;
+  projectId?: string | null;
+  title: string;
+  type: 'audio' | 'video';
+  format: AudioExportFormat | 'mp4' | 'webm';
+  blobId: string;
+  sizeBytes: number;
+  duration: number;
+  sampleRate?: SampleRateOption;
+  bitrate?: Mp3BitrateOption;
+  resolution?: string;
+  createdAt: number;
+}
+
+export interface CustomPresetRecord {
+  id: string;
+  name: string;
+  description: string;
+  params: EditorParams;
+  createdAt: number;
+}
+
+export interface MediaBlobRecord {
+  id: string;
+  mimeType: string;
+  blob: Blob;
+  createdAt: number;
+}
