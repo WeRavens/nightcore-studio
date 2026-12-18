@@ -102,6 +102,8 @@ describe('AudioToolsView', () => {
     useAudioStore.setState({
       buffer: null,
       originalBuffer: null,
+      originalAudioBlob: null,
+      originalDetectedBpm: null,
       isBufferModified: false,
       audioBlob: null,
       fileName: null,
@@ -174,6 +176,17 @@ describe('AudioToolsView', () => {
 
     // Quick preset Middle 15s (from 12.5s to 27.5s on a 40s clip)
     fireEvent.click(screen.getByRole('button', { name: /Middle 15s/i }));
+    const startNumberInput = screen.getByLabelText('Trim start seconds') as HTMLInputElement;
+    const endNumberInput = screen.getByLabelText('Trim end seconds') as HTMLInputElement;
+    expect(Number(startNumberInput.value)).toBeCloseTo(12.5, 2);
+    expect(Number(endNumberInput.value)).toBeCloseTo(27.5, 2);
+
+    // Numeric Start/End inputs update trim bounds accurately
+    fireEvent.change(startNumberInput, { target: { value: '10' } });
+    fireEvent.change(endNumberInput, { target: { value: '25' } });
+    expect(Number(startNumberInput.value)).toBeCloseTo(10, 2);
+    expect(Number(endNumberInput.value)).toBeCloseTo(25, 2);
+
     fireEvent.change(screen.getByLabelText(/Fade In/i), { target: { value: '1.5' } });
     fireEvent.change(screen.getByLabelText(/Fade Out/i), { target: { value: '2.0' } });
     fireEvent.click(screen.getByRole('button', { name: /^Linear$/i }));
@@ -321,5 +334,81 @@ describe('AudioToolsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Clear Queue/i }));
     expect(useBatchStore.getState().items).toHaveLength(0);
     expect(screen.queryByText('track-b.wav')).not.toBeInTheDocument();
+  });
+
+  it('BatchProcessorPanel ignores dropped files while a batch is running', () => {
+    useBatchStore.setState({ isRunning: true });
+    render(<AudioToolsView />);
+    fireEvent.click(screen.getByRole('tab', { name: /Batch Nightcore/i }));
+
+    const dropzone = screen.getByTestId('batch-dropzone');
+    const droppedFile = new File([new Uint8Array([9, 8, 7])], 'dropped-while-running.mp3', {
+      type: 'audio/mpeg',
+    });
+    fireEvent.drop(dropzone, {
+      dataTransfer: { files: [droppedFile] },
+    });
+
+    expect(useBatchStore.getState().items).toHaveLength(0);
+    expect(screen.queryByText('dropped-while-running.mp3')).not.toBeInTheDocument();
+    useBatchStore.setState({ isRunning: false });
+  });
+
+  it('TrimFadePanel closes stale AudioContext if preview is stopped while resume is pending', async () => {
+    let resolveResume!: () => void;
+    const closeSpy = vi.fn().mockResolvedValue(undefined);
+    const startSpy = vi.fn();
+    const createBufferSourceSpy = vi.fn(() => ({
+      buffer: null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: startSpy,
+      stop: vi.fn(),
+      onended: null,
+    }));
+
+    class MockSuspendedAudioContext {
+      state = 'suspended';
+      destination = {};
+      resume = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveResume = resolve;
+          }),
+      );
+      close = closeSpy;
+      createBufferSource = createBufferSourceSpy;
+    }
+
+    vi.stubGlobal('AudioContext', MockSuspendedAudioContext);
+
+    const sourceBuffer = createToneBuffer(10, 8000, 0.2);
+    useAudioStore.setState({
+      buffer: sourceBuffer,
+      originalBuffer: sourceBuffer,
+      isBufferModified: false,
+      fileName: 'race-test.mp3',
+      duration: sourceBuffer.duration,
+      peaks: new Float32Array(60).fill(0.4),
+    });
+
+    const { unmount } = render(<AudioToolsView />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview Selection/i }));
+    await waitFor(() => {
+      expect(typeof resolveResume).toBe('function');
+    });
+
+    // Unmount triggers stopPreview while resume() is still pending
+    unmount();
+
+    await act(async () => {
+      resolveResume();
+      await Promise.resolve();
+    });
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(createBufferSourceSpy).not.toHaveBeenCalled();
+    expect(startSpy).not.toHaveBeenCalled();
   });
 });

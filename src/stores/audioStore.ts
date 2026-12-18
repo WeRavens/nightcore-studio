@@ -13,6 +13,8 @@ const WAVEFORM_BAR_COUNT = 200;
 export interface AudioState {
   buffer: AudioBuffer | null;
   originalBuffer: AudioBuffer | null;
+  originalAudioBlob: Blob | null;
+  originalDetectedBpm: number | null;
   isBufferModified: boolean;
   audioBlob: Blob | null;
   fileName: string | null;
@@ -210,6 +212,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     audioBlob: Blob | null;
     fileName?: string;
     originalBuffer?: AudioBuffer | null;
+    originalAudioBlob?: Blob | null;
+    originalDetectedBpm?: number | null;
     isBufferModified: boolean;
     knownBpm?: number | null;
     pauseBeforeLoad?: boolean;
@@ -254,6 +258,12 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       peaks,
       ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
       ...(options.originalBuffer !== undefined ? { originalBuffer: options.originalBuffer } : {}),
+      ...(options.originalAudioBlob !== undefined
+        ? { originalAudioBlob: options.originalAudioBlob }
+        : {}),
+      ...(options.originalDetectedBpm !== undefined
+        ? { originalDetectedBpm: options.originalDetectedBpm }
+        : {}),
     };
 
     const knownBpm = options.knownBpm ?? null;
@@ -284,6 +294,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     set({
       originalBpm: detectedBpm,
       isBpmDetecting: false,
+      ...(!options.isBufferModified ? { originalDetectedBpm: detectedBpm } : {}),
     });
   };
 
@@ -299,6 +310,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       audioBlob,
       fileName,
       originalBuffer: buffer,
+      originalAudioBlob: audioBlob,
+      originalDetectedBpm: knownBpm,
       isBufferModified: false,
       knownBpm,
       expectedGeneration,
@@ -307,6 +320,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
   return {
     buffer: null,
     originalBuffer: null,
+    originalAudioBlob: null,
+    originalDetectedBpm: null,
     isBufferModified: false,
     audioBlob: null,
     fileName: null,
@@ -355,6 +370,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         set({
           buffer: null,
           originalBuffer: null,
+          originalAudioBlob: audioBlob,
+          originalDetectedBpm: fallbackBpm,
           isBufferModified: false,
           audioBlob,
           fileName,
@@ -391,16 +408,18 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     },
 
     restoreOriginalBuffer: async () => {
-      const { originalBuffer } = get();
+      const { originalBuffer, originalAudioBlob, originalDetectedBpm } = get();
       if (!originalBuffer) {
         return;
       }
-      const channels = extractChannels(originalBuffer);
-      const audioBlob = encodeWav16Bit(channels, originalBuffer.sampleRate);
+      const audioBlob =
+        originalAudioBlob ??
+        encodeWav16Bit(extractChannels(originalBuffer), originalBuffer.sampleRate);
       await applyBufferToEngineAndStore({
         buffer: originalBuffer,
         audioBlob,
         isBufferModified: false,
+        knownBpm: originalDetectedBpm,
         pauseBeforeLoad: true,
       });
     },
@@ -476,6 +495,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       set({
         buffer: null,
         originalBuffer: null,
+        originalAudioBlob: null,
+        originalDetectedBpm: null,
         isBufferModified: false,
         audioBlob: null,
         fileName: null,

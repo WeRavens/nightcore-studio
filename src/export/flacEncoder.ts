@@ -361,7 +361,8 @@ function pickBestRiceParam(
   for (let i = start; i < end; i++) {
     sum += folded[i];
   }
-  const est = sum === 0 ? 0 : Math.floor(Math.log2(sum / count));
+  const est =
+    sum === 0 ? 0 : Math.min(MAX_RICE_PARAM, Math.max(0, Math.floor(Math.log2(sum / count))));
   const minK = Math.max(0, est - 2);
   const maxK = Math.min(MAX_RICE_PARAM, est + 1);
 

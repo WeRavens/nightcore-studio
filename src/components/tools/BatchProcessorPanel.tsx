@@ -95,6 +95,9 @@ export function BatchProcessorPanel() {
     event.preventDefault();
     event.stopPropagation();
     setIsDragging(false);
+    if (isRunning) {
+      return;
+    }
     const fileList = event.dataTransfer?.files;
     if (fileList && fileList.length > 0) {
       addFiles(Array.from(fileList));

@@ -69,8 +69,10 @@ export function TrimFadePanel() {
 
   const previewCtxRef = useRef<AudioContext | null>(null);
   const previewSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const previewRequestIdRef = useRef(0);
 
   const stopPreview = useCallback(() => {
+    previewRequestIdRef.current += 1;
     const source = previewSourceRef.current;
     previewSourceRef.current = null;
     if (source) {
@@ -197,6 +199,7 @@ export function TrimFadePanel() {
     }
 
     stopPreview();
+    const requestId = ++previewRequestIdRef.current;
     pauseEditorPlayback();
 
     try {
@@ -204,6 +207,12 @@ export function TrimFadePanel() {
       const ctx = createLocalAudioContext();
       if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
         await ctx.resume();
+      }
+      if (requestId !== previewRequestIdRef.current) {
+        if (typeof ctx.close === 'function') {
+          void ctx.close().catch(() => {});
+        }
+        return;
       }
       const source = ctx.createBufferSource();
       source.buffer = previewBuffer;
@@ -220,6 +229,9 @@ export function TrimFadePanel() {
       setIsPreviewing(true);
       source.start(0);
     } catch (err) {
+      if (requestId !== previewRequestIdRef.current) {
+        return;
+      }
       stopPreview();
       addToast(
         err instanceof Error ? err.message : 'Unable to preview trimmed audio.',
@@ -433,6 +445,62 @@ export function TrimFadePanel() {
             disabled={!canProcess || isBusy}
             onChange={handleEndChange}
           />
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="space-y-1">
+              <span aria-hidden="true" className="block text-[11px] text-[#94A3B8]">
+                Start
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  aria-label="Trim start seconds"
+                  min={0}
+                  max={Math.max(0, roundToHundredth(effectiveDuration - minSpan))}
+                  step={0.1}
+                  value={safeStart}
+                  disabled={!canProcess || isBusy}
+                  onChange={(event) => {
+                    const parsed = Number.parseFloat(event.target.value);
+                    if (Number.isFinite(parsed)) {
+                      handleStartChange(parsed);
+                    }
+                  }}
+                  className="font-mono-tech w-full rounded-lg border border-[rgba(56,189,248,0.18)] bg-[#0B1222] px-2.5 py-1.5 text-xs text-[#F1F5F9] outline-none transition focus:border-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+                />
+                <span aria-hidden="true" className="font-mono-tech text-[11px] text-[#94A3B8]">
+                  s
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <span aria-hidden="true" className="block text-[11px] text-[#94A3B8]">
+                End
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  aria-label="Trim end seconds"
+                  min={minSpan}
+                  max={Math.max(minSpan, roundToHundredth(effectiveDuration))}
+                  step={0.1}
+                  value={safeEnd}
+                  disabled={!canProcess || isBusy}
+                  onChange={(event) => {
+                    const parsed = Number.parseFloat(event.target.value);
+                    if (Number.isFinite(parsed)) {
+                      handleEndChange(parsed);
+                    }
+                  }}
+                  className="font-mono-tech w-full rounded-lg border border-[rgba(56,189,248,0.18)] bg-[#0B1222] px-2.5 py-1.5 text-xs text-[#F1F5F9] outline-none transition focus:border-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+                />
+                <span aria-hidden="true" className="font-mono-tech text-[11px] text-[#94A3B8]">
+                  s
+                </span>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-[rgba(56,189,248,0.14)] bg-[#111B30] p-5">

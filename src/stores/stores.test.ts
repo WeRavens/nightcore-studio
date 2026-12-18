@@ -2,8 +2,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, getPresetById } from '../audio/presets';
+import * as bpmDetectorModule from '../audio/bpmDetector';
 import * as demoTrackGeneratorModule from '../audio/demoTrackGenerator';
 import * as hybridAudioEngineModule from '../audio/hybridAudioEngine';
+import * as wavEncoderModule from '../export/wavEncoder';
 import { db } from '../storage/db';
 import { saveCustomPreset, saveLibraryItem, saveProject } from '../storage/studioStorage';
 import { useAudioStore } from './audioStore';
@@ -76,6 +78,8 @@ describe('Zustand Studio Stores', () => {
     useAudioStore.setState({
       buffer: null,
       originalBuffer: null,
+      originalAudioBlob: null,
+      originalDetectedBpm: null,
       isBufferModified: false,
       audioBlob: null,
       fileName: null,
@@ -369,8 +373,10 @@ describe('Zustand Studio Stores', () => {
       expect(useAudioStore.getState().buffer).toBeNull();
     });
 
-    it('supports non-destructive replaceActiveBuffer and restoreOriginalBuffer with WAV encoding and BPM re-detection', async () => {
+    it('supports non-destructive replaceActiveBuffer and restoreOriginalBuffer while preserving original blob and BPM', async () => {
       vi.stubGlobal('Worker', undefined);
+      const wavSpy = vi.spyOn(wavEncoderModule, 'encodeWav16Bit');
+      const bpmSpy = vi.spyOn(bpmDetectorModule, 'detectBpmFromPcm');
       const initialBuffer = createMockAudioBuffer(4, 44100);
       const modifiedBuffer = createMockAudioBuffer(3, 44100);
 
@@ -397,10 +403,14 @@ describe('Zustand Studio Stores', () => {
         type: 'audio/mpeg',
       });
       await useAudioStore.getState().loadAudioFile(file);
+      const initialBpm = useAudioStore.getState().originalBpm;
 
       expect(useAudioStore.getState().buffer).toBe(initialBuffer);
       expect(useAudioStore.getState().originalBuffer).toBe(initialBuffer);
+      expect(useAudioStore.getState().originalAudioBlob).toBe(file);
+      expect(useAudioStore.getState().originalDetectedBpm).toBe(initialBpm);
       expect(useAudioStore.getState().isBufferModified).toBe(false);
+      expect(bpmSpy).toHaveBeenCalledTimes(1);
 
       // Simulate active playback before replacing the buffer
       useAudioStore.setState({ isPlaying: true, currentTime: 1.75 });
@@ -411,6 +421,8 @@ describe('Zustand Studio Stores', () => {
       expect(mockEngine.loadBuffer).toHaveBeenLastCalledWith(modifiedBuffer);
       expect(modifiedState.buffer).toBe(modifiedBuffer);
       expect(modifiedState.originalBuffer).toBe(initialBuffer);
+      expect(modifiedState.originalAudioBlob).toBe(file);
+      expect(modifiedState.originalDetectedBpm).toBe(initialBpm);
       expect(modifiedState.isBufferModified).toBe(true);
       expect(modifiedState.fileName).toBe('source.mp3');
       expect(modifiedState.duration).toBe(3);
@@ -422,8 +434,10 @@ describe('Zustand Studio Stores', () => {
       expect(modifiedState.audioBlob).toBeInstanceOf(Blob);
       expect(modifiedState.audioBlob?.type).toBe('audio/wav');
       expect(modifiedState.audioBlob?.size).toBeGreaterThan(44);
+      expect(wavSpy).toHaveBeenCalledTimes(1);
+      expect(bpmSpy).toHaveBeenCalledTimes(2);
 
-      // Restore original buffer non-destructively
+      // Restore original buffer non-destructively without re-encoding WAV or re-running BPM detection
       useAudioStore.setState({ isPlaying: true, currentTime: 0.5 });
       await useAudioStore.getState().restoreOriginalBuffer();
 
@@ -432,17 +446,22 @@ describe('Zustand Studio Stores', () => {
       expect(mockEngine.loadBuffer).toHaveBeenLastCalledWith(initialBuffer);
       expect(restoredState.buffer).toBe(initialBuffer);
       expect(restoredState.originalBuffer).toBe(initialBuffer);
+      expect(restoredState.originalAudioBlob).toBe(file);
       expect(restoredState.isBufferModified).toBe(false);
       expect(restoredState.duration).toBe(4);
       expect(restoredState.currentTime).toBe(0);
       expect(restoredState.isPlaying).toBe(false);
       expect(restoredState.peaks.length).toBeGreaterThan(0);
       expect(restoredState.isBpmDetecting).toBe(false);
-      expect(restoredState.originalBpm).toBeGreaterThanOrEqual(60);
-      expect(restoredState.audioBlob?.type).toBe('audio/wav');
+      expect(restoredState.originalBpm).toBe(initialBpm);
+      expect(restoredState.audioBlob).toBe(file);
+      expect(wavSpy).toHaveBeenCalledTimes(1);
+      expect(bpmSpy).toHaveBeenCalledTimes(2);
 
       useAudioStore.getState().reset();
       expect(useAudioStore.getState().originalBuffer).toBeNull();
+      expect(useAudioStore.getState().originalAudioBlob).toBeNull();
+      expect(useAudioStore.getState().originalDetectedBpm).toBeNull();
       expect(useAudioStore.getState().isBufferModified).toBe(false);
     });
   });

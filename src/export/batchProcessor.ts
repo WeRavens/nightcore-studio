@@ -168,6 +168,24 @@ export async function processBatchQueue(
     });
 
   const results: BatchItemResult[] = [];
+  const markRemainingCancelled = (startIndex: number): void => {
+    for (let rem = startIndex; rem < items.length; rem++) {
+      const remainingItem = items[rem];
+      const cancelledResult: BatchItemResult = {
+        id: remainingItem.id,
+        sourceName: remainingItem.name,
+        outputFileName: buildOutputFileName(remainingItem.name, format),
+        status: 'cancelled',
+        detectedBpm: null,
+        appliedSpeed: params.speed,
+        blob: null,
+        format,
+        sizeBytes: 0,
+      };
+      results.push(cancelledResult);
+      onItemUpdate?.(cancelledResult);
+    }
+  };
 
   try {
     for (let index = 0; index < items.length; index++) {
@@ -175,22 +193,7 @@ export async function processBatchQueue(
       const outputFileName = buildOutputFileName(item.name, format);
 
       if (signal?.aborted) {
-        for (let rem = index; rem < items.length; rem++) {
-          const remainingItem = items[rem];
-          const cancelledResult: BatchItemResult = {
-            id: remainingItem.id,
-            sourceName: remainingItem.name,
-            outputFileName: buildOutputFileName(remainingItem.name, format),
-            status: 'cancelled',
-            detectedBpm: null,
-            appliedSpeed: params.speed,
-            blob: null,
-            format,
-            sizeBytes: 0,
-          };
-          results.push(cancelledResult);
-          onItemUpdate?.(cancelledResult);
-        }
+        markRemainingCancelled(index);
         break;
       }
 
@@ -212,6 +215,10 @@ export async function processBatchQueue(
 
       try {
         const buffer = await decode(item.file);
+        if (signal?.aborted) {
+          markRemainingCancelled(index);
+          break;
+        }
         let itemParams: EditorParams = {
           ...params,
           eqBands: [...params.eqBands],
@@ -220,6 +227,10 @@ export async function processBatchQueue(
         if (autoBpm) {
           const mono = mixBufferToMono(buffer);
           detectedBpm = detectBpmFromPcm(mono, buffer.sampleRate);
+          if (signal?.aborted) {
+            markRemainingCancelled(index);
+            break;
+          }
           const speed = recommendNightcoreSpeed(detectedBpm);
           appliedSpeed = speed;
           itemParams = {
@@ -231,7 +242,15 @@ export async function processBatchQueue(
         }
 
         const renderedBuffer = await renderTransformedAudio(buffer, itemParams, sampleRate);
+        if (signal?.aborted) {
+          markRemainingCancelled(index);
+          break;
+        }
         const blob = await encodeRenderedBuffer(renderedBuffer, format, bitrateKbps);
+        if (signal?.aborted) {
+          markRemainingCancelled(index);
+          break;
+        }
 
         const doneResult: BatchItemResult = {
           id: item.id,
@@ -324,5 +343,8 @@ export async function buildBatchZipBlob(
   }
 
   const zipBytes = zipSync(filesMap, { level: 0 });
-  return new Blob([zipBytes.slice()], { type: 'application/zip' });
+  return new Blob(
+    [new Uint8Array(zipBytes.buffer as ArrayBuffer, zipBytes.byteOffset, zipBytes.byteLength)],
+    { type: 'application/zip' },
+  );
 }

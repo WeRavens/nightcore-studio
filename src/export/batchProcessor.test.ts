@@ -270,6 +270,74 @@ describe('batchProcessor', () => {
     ]);
   });
 
+  it('aborts mid-item after decodeAudio and marks the active and remaining items cancelled without rendering', async () => {
+    const controller = new AbortController();
+    const renderSpy = vi
+      .spyOn(offlineRenderer, 'renderTransformedAudio')
+      .mockResolvedValue(createToneMockBuffer(44100, 500));
+
+    const decodeAudio = vi.fn(async () => {
+      controller.abort();
+      return createToneMockBuffer(44100, 500);
+    });
+    const updates: Array<{ id: string; status: string }> = [];
+
+    const results = await processBatchQueue({
+      items: [
+        { id: '1', file: new Blob(['a']), name: 'Active.mp3' },
+        { id: '2', file: new Blob(['b']), name: 'Queued.mp3' },
+      ],
+      params: { ...DEFAULT_EDITOR_PARAMS, speed: 1.25 },
+      autoBpm: false,
+      format: 'wav',
+      sampleRate: 44100,
+      bitrateKbps: 192,
+      signal: controller.signal,
+      decodeAudio,
+      onItemUpdate: (item) => updates.push({ id: item.id, status: item.status }),
+    });
+
+    expect(decodeAudio).toHaveBeenCalledTimes(1);
+    expect(renderSpy).not.toHaveBeenCalled();
+    expect(results.map((r) => `${r.id}:${r.status}`)).toEqual([
+      '1:cancelled',
+      '2:cancelled',
+    ]);
+    expect(results.every((r) => r.blob === null)).toBe(true);
+    expect(updates).toEqual([
+      { id: '1', status: 'processing' },
+      { id: '1', status: 'cancelled' },
+      { id: '2', status: 'cancelled' },
+    ]);
+  });
+
+  it('encodes tracks as lossless audio/flac when format is flac', async () => {
+    vi.stubGlobal('Worker', undefined);
+    const rendered = createToneMockBuffer(44100, 1024);
+    vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
+
+    const results = await processBatchQueue({
+      items: [{ id: 'flac-1', file: new Blob(['src']), name: 'Lossless Track.wav' }],
+      params: { ...DEFAULT_EDITOR_PARAMS, speed: 1.2 },
+      autoBpm: false,
+      format: 'flac',
+      sampleRate: 44100,
+      bitrateKbps: 192,
+      decodeAudio: vi.fn().mockResolvedValue(rendered),
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0].status).toBe('done');
+    expect(results[0].format).toBe('flac');
+    expect(results[0].outputFileName).toBe('Lossless Track [Nightcore].flac');
+    expect(results[0].blob).toBeInstanceOf(Blob);
+    expect(results[0].blob?.type).toBe('audio/flac');
+
+    const bytes = await readBlobBytes(results[0].blob!);
+    expect(Array.from(bytes.subarray(0, 4))).toEqual([0x66, 0x4c, 0x61, 0x43]);
+    vi.unstubAllGlobals();
+  });
+
   it('deduplicates identical filenames case-insensitively and round-trips through fflate unzipSync', async () => {
     const used = new Set<string>();
     expect(deduplicateBatchFileName('song [Nightcore].mp3', used)).toBe('song [Nightcore].mp3');

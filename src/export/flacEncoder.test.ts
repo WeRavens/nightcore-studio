@@ -392,4 +392,39 @@ describe('flacEncoder', () => {
     expect(blob.size).toBeGreaterThan(42);
     expect(blobProgress[blobProgress.length - 1]).toBe(1);
   });
+
+  it('compresses a quiet fading non-constant stereo signal smaller than WAV/VERBATIM with exact round-trip', () => {
+    const sampleRate = 44100;
+    const numFrames = 8192; // two full 4096-sample frames
+    const left = new Float32Array(numFrames);
+    const right = new Float32Array(numFrames);
+    const expectedLeft = new Int16Array(numFrames);
+    const expectedRight = new Int16Array(numFrames);
+
+    for (let i = 0; i < numFrames; i++) {
+      const t = i / (numFrames - 1);
+      left[i] = 0.0002 * t;
+      right[i] = 0.0002 * (1 - t);
+      expectedLeft[i] = floatSampleToInt16(left[i]);
+      expectedRight[i] = floatSampleToInt16(right[i]);
+    }
+
+    // Confirm both channels are non-constant (avoiding CONSTANT subframe shortcut)
+    expect(new Set(expectedLeft).size).toBeGreaterThan(1);
+    expect(new Set(expectedRight).size).toBeGreaterThan(1);
+
+    const encoded = encodeFlacToArrayBuffer([left, right], sampleRate);
+    const bytes = new Uint8Array(encoded);
+    const wavBlob = encodeWav16Bit([left, right], sampleRate);
+    const verbatimApproxBytes = 42 + 2 * (7 + 2 * (1 + 4096 * 2) + 2);
+
+    expect(bytes.byteLength).toBeLessThan(verbatimApproxBytes);
+    expect(bytes.byteLength).toBeLessThan(wavBlob.size * 0.5);
+
+    const parsed = parseAndVerifyFlac(bytes);
+    expect(parsed.totalSamples).toBe(numFrames);
+    expect(parsed.left).toEqual(expectedLeft);
+    expect(parsed.right).toEqual(expectedRight);
+    expect(Array.from(parsed.md5)).toEqual(Array.from(computePcmMd5(expectedLeft, expectedRight)));
+  });
 });
