@@ -46,7 +46,7 @@ export default defineConfig({
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],
           'state-storage': ['dexie', 'zustand'],
-          'media-dsp': ['mp4-muxer', 'soundtouchjs', '@breezystack/lamejs'],
+          'media-dsp': ['mp4-muxer', 'soundtouchjs', '@breezystack/lamejs', 'fflate'],
           'ui-icons': ['lucide-react'],
         },
       },

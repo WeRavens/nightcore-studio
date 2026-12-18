@@ -13,6 +13,7 @@ import {
   buildDefaultExportFilename,
   ensureExportExtension,
   exportAudioProject,
+  sanitizeBaseTrackName,
   type AudioExportStage,
 } from '../../export/audioExporter';
 import {
@@ -49,12 +50,32 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function getStageLabel(stage: AudioExportStage | null, format: AudioExportFormat): string {
+function getFormatMimeType(format: AudioExportFormat): string {
+  if (format === 'wav') {
+    return 'audio/wav';
+  }
+  if (format === 'flac') {
+    return 'audio/flac';
+  }
+  return 'audio/mpeg';
+}
+
+function getStageLabel(
+  stage: AudioExportStage | null,
+  format: AudioExportFormat,
+  bypassEditorDsp: boolean,
+): string {
   switch (stage) {
     case 'rendering':
-      return 'Rendering Nightcore DSP chain…';
+      return bypassEditorDsp ? 'Preparing audio buffer…' : 'Rendering Nightcore DSP chain…';
     case 'encoding':
-      return format === 'wav' ? 'Encoding 16-bit PCM WAV…' : 'Encoding MP3 in worker…';
+      if (format === 'wav') {
+        return 'Encoding 16-bit PCM WAV…';
+      }
+      if (format === 'flac') {
+        return 'Encoding lossless FLAC in worker…';
+      }
+      return 'Encoding MP3 in worker…';
     case 'saving':
       return 'Saving exported file…';
     default:
@@ -63,8 +84,8 @@ function getStageLabel(stage: AudioExportStage | null, format: AudioExportFormat
 }
 
 /**
- * Modal dialog for configuring and running offline Nightcore audio export (MP3/WAV),
- * triggering Save As / Download, and optionally saving into My Library.
+ * Modal dialog for configuring and running offline Nightcore or direct Audio Tool export
+ * (MP3/WAV/FLAC), triggering Save As / Download, and optionally saving into My Library.
  */
 export function ExportAudioModal({
   isOpen: controlledOpen,
@@ -75,15 +96,24 @@ export function ExportAudioModal({
   const libraryCheckboxId = useId();
 
   const storeIsOpen = useUiStore((state) => state.isExportModalOpen);
+  const exportOverride = useUiStore((state) => state.exportOverride);
   const setExportModalOpen = useUiStore((state) => state.setExportModalOpen);
   const projectId = useUiStore((state) => state.projectId);
   const projectName = useUiStore((state) => state.projectName);
   const addToast = useUiStore((state) => state.addToast);
 
-  const buffer = useAudioStore((state) => state.buffer);
+  const storeBuffer = useAudioStore((state) => state.buffer);
   const sourceFileName = useAudioStore((state) => state.fileName);
-  const duration = useAudioStore((state) => state.duration);
+  const storeDuration = useAudioStore((state) => state.duration);
   const params = useEditorStore((state) => state.params);
+
+  const buffer = exportOverride ? exportOverride.buffer : storeBuffer;
+  const duration = exportOverride
+    ? Number.isFinite(exportOverride.buffer.duration) && exportOverride.buffer.duration > 0
+      ? exportOverride.buffer.duration
+      : exportOverride.buffer.length / (exportOverride.buffer.sampleRate || 44100)
+    : storeDuration;
+  const bypassEditorDsp = exportOverride?.bypassEditorDsp ?? false;
 
   const isOpen = controlledOpen ?? storeIsOpen;
   const closeModal = () => {
@@ -95,6 +125,9 @@ export function ExportAudioModal({
   };
 
   const baseTrackLabel = useMemo(() => {
+    if (exportOverride) {
+      return exportOverride.title.trim() || 'Audio Tool Output';
+    }
     if (sourceFileName && sourceFileName.trim()) {
       return sourceFileName;
     }
@@ -102,13 +135,15 @@ export function ExportAudioModal({
       return projectName;
     }
     return 'Nightcore Track';
-  }, [sourceFileName, projectName]);
+  }, [exportOverride, sourceFileName, projectName]);
 
   const [format, setFormat] = useState<AudioExportFormat>('mp3');
   const [bitrateKbps, setBitrateKbps] = useState<Mp3BitrateOption>(192);
   const [sampleRate, setSampleRate] = useState<SampleRateOption>(44100);
   const [fileName, setFileName] = useState<string>(() =>
-    buildDefaultExportFilename(baseTrackLabel, 'mp3'),
+    bypassEditorDsp
+      ? `${sanitizeBaseTrackName(baseTrackLabel)}.mp3`
+      : buildDefaultExportFilename(baseTrackLabel, 'mp3'),
   );
   const [saveToLibrary, setSaveToLibrary] = useState<boolean>(true);
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -120,13 +155,17 @@ export function ExportAudioModal({
     if (!isOpen) {
       return;
     }
-    setFileName(buildDefaultExportFilename(baseTrackLabel, format));
+    setFileName(
+      bypassEditorDsp
+        ? `${sanitizeBaseTrackName(baseTrackLabel)}.${format}`
+        : buildDefaultExportFilename(baseTrackLabel, format),
+    );
     setErrorMessage(null);
     setProgress(0);
     setStage(null);
-    // Reset filename only when opening the modal or changing source track, not on format toggle.
+    // Reset filename only when opening the modal or changing source track/override, not on format toggle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, baseTrackLabel]);
+  }, [isOpen, baseTrackLabel, bypassEditorDsp]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -150,13 +189,18 @@ export function ExportAudioModal({
     return null;
   }
 
-  const transformedSeconds = computeTransformedDuration(duration, params.speed);
-  const tailSeconds = params.reverbMix > 0 ? params.reverbDecay : 0;
+  const transformedSeconds = bypassEditorDsp
+    ? duration
+    : computeTransformedDuration(duration, params.speed);
+  const tailSeconds = !bypassEditorDsp && params.reverbMix > 0 ? params.reverbDecay : 0;
   const totalEstimatedSeconds = transformedSeconds + tailSeconds;
+  const wavEstimatedBytes = 44 + Math.ceil(totalEstimatedSeconds * sampleRate) * 4;
   const estimatedBytes =
     format === 'wav'
-      ? 44 + Math.ceil(totalEstimatedSeconds * sampleRate) * 4
-      : Math.ceil(((bitrateKbps * 1000) / 8) * totalEstimatedSeconds);
+      ? wavEstimatedBytes
+      : format === 'flac'
+        ? Math.ceil(wavEstimatedBytes * 0.55)
+        : Math.ceil(((bitrateKbps * 1000) / 8) * totalEstimatedSeconds);
 
   const supportsSavePicker = isSaveFilePickerSupported();
 
@@ -196,6 +240,7 @@ export function ExportAudioModal({
         fileHandle,
         saveToLibrary,
         projectId,
+        bypassEditorDsp,
         onProgress: (p, currentStage) => {
           setProgress(p);
           if (currentStage) {
@@ -261,7 +306,7 @@ export function ExportAudioModal({
 
     setErrorMessage(null);
     const resolvedFileName = ensureExportExtension(fileName, format);
-    const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+    const mimeType = getFormatMimeType(format);
 
     let fileHandle: FileSystemFileHandleLike | null = null;
     try {
@@ -310,11 +355,20 @@ export function ExportAudioModal({
               <FileAudio className="h-4 w-4" />
             </div>
             <div>
-              <h2 id={titleId} className="font-display text-base font-semibold tracking-tight">
-                Export Nightcore Audio
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id={titleId} className="font-display text-base font-semibold tracking-tight">
+                  Export Nightcore Audio
+                </h2>
+                {exportOverride && (
+                  <span className="font-mono-tech rounded-md border border-[#22D3EE]/35 bg-[#06B6D4]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#22D3EE]">
+                    Direct Tool Export
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-[#94A3B8]">
-                Offline Web Audio DSP render + local encoding
+                {bypassEditorDsp
+                  ? 'Direct audio output + local encoding'
+                  : 'Offline Web Audio DSP render + local encoding'}
               </p>
             </div>
           </div>
@@ -337,8 +391,8 @@ export function ExportAudioModal({
             <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-[#94A3B8]">
               Format
             </span>
-            <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Audio format">
-              {(['mp3', 'wav'] as const).map((option) => {
+            <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Audio format">
+              {(['mp3', 'wav', 'flac'] as const).map((option) => {
                 const active = format === option;
                 return (
                   <button
@@ -347,7 +401,7 @@ export function ExportAudioModal({
                     disabled={isExporting}
                     aria-pressed={active}
                     onClick={() => handleFormatChange(option)}
-                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
                       active
                         ? 'border-[#22D3EE]/70 bg-[#2563EB]/20 text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.22)]'
                         : 'border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] hover:border-[#38BDF8]/40 hover:text-[#F1F5F9]'
@@ -358,17 +412,21 @@ export function ExportAudioModal({
                         {option}
                       </div>
                       <div className="text-[11px] text-[#94A3B8]">
-                        {option === 'mp3' ? 'Compressed · Worker' : '16-bit PCM Lossless'}
+                        {option === 'mp3'
+                          ? 'Compressed · Worker'
+                          : option === 'wav'
+                            ? '16-bit PCM Lossless'
+                            : 'Lossless 16-bit'}
                       </div>
                     </div>
-                    {active && <Check className="h-4 w-4 text-[#22D3EE]" />}
+                    {active && <Check className="h-4 w-4 shrink-0 text-[#22D3EE]" />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Bitrate (MP3) or PCM info (WAV) */}
+          {/* Bitrate (MP3) or Lossless info (WAV/FLAC) */}
           {format === 'mp3' ? (
             <div>
               <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-[#94A3B8]">
@@ -395,6 +453,11 @@ export function ExportAudioModal({
                   );
                 })}
               </div>
+            </div>
+          ) : format === 'flac' ? (
+            <div className="rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30]/70 px-3.5 py-2.5 text-xs text-[#94A3B8]">
+              Compressed stereo <span className="font-mono-tech text-[#F1F5F9]">16-bit FLAC</span>{' '}
+              (RFC 9639) with embedded MD5 integrity check. Lossless quality at ~55% of WAV size.
             </div>
           ) : (
             <div className="rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30]/70 px-3.5 py-2.5 text-xs text-[#94A3B8]">
@@ -497,7 +560,9 @@ export function ExportAudioModal({
           {isExporting && (
             <div className="space-y-1.5" role="status" aria-live="polite">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#94A3B8]">{getStageLabel(stage, format)}</span>
+                <span className="text-[#94A3B8]">
+                  {getStageLabel(stage, format, bypassEditorDsp)}
+                </span>
                 <span className="font-mono-tech text-[#22D3EE]">{progressPercent}%</span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-[#111B30]">

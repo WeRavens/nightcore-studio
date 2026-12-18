@@ -16,6 +16,7 @@ describe('ExportAudioModal', () => {
       projectId: 'proj-123',
       projectName: 'Untitled Project',
       isExportModalOpen: false,
+      exportOverride: null,
       toasts: [],
     });
     useAudioStore.setState({
@@ -189,6 +190,92 @@ describe('ExportAudioModal', () => {
     });
     await waitFor(() => {
       expect(useUiStore.getState().isExportModalOpen).toBe(false);
+    });
+  });
+
+  it('selects FLAC format, hides MP3 bitrate controls, updates extension and estimated size, and submits format flac', async () => {
+    const exportSpy = vi
+      .spyOn(audioExporter, 'exportAudioProject')
+      .mockResolvedValue({
+        blob: new Blob(['fLaC'], { type: 'audio/flac' }),
+        sizeBytes: 1024,
+        savedToLibrary: true,
+        saveOutcome: 'download',
+      });
+
+    act(() => {
+      useUiStore.getState().setExportModalOpen(true);
+    });
+    render(<ExportAudioModal />);
+
+    fireEvent.click(screen.getByRole('button', { name: /flac/i }));
+    expect(screen.getByLabelText('Output Filename')).toHaveValue('Starlight [Nightcore].flac');
+    expect(screen.queryByRole('button', { name: /192 kbps/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/RFC 9639/i)).toBeInTheDocument();
+    // 120s @ 44100 Hz WAV = 44 + 120 * 44100 * 4 = 21,168,044 bytes; FLAC est ~55% = 11.10 MB
+    expect(screen.getByText('11.10 MB')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Export & Download/i }));
+
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          format: 'flac',
+          sampleRate: 44100,
+          fileName: 'Starlight [Nightcore].flac',
+          bypassEditorDsp: false,
+        }),
+      );
+    });
+  });
+
+  it('renders Direct Tool Export badge and submits exportOverride buffer with bypassEditorDsp', async () => {
+    const overrideBuffer = {
+      sampleRate: 48000,
+      length: 48000 * 10,
+      duration: 10,
+      numberOfChannels: 2,
+      getChannelData: () => new Float32Array(48000),
+    } as unknown as AudioBuffer;
+
+    const exportSpy = vi
+      .spyOn(audioExporter, 'exportAudioProject')
+      .mockResolvedValue({
+        blob: new Blob(['fLaC'], { type: 'audio/flac' }),
+        sizeBytes: 4096,
+        savedToLibrary: true,
+        saveOutcome: 'download',
+      });
+
+    act(() => {
+      useUiStore.getState().openExportModalWithOverride({
+        buffer: overrideBuffer,
+        title: 'Trimmed Intro',
+        bypassEditorDsp: true,
+      });
+    });
+    render(<ExportAudioModal />);
+
+    expect(screen.getByText('Direct Tool Export')).toBeInTheDocument();
+    expect(screen.getByLabelText('Output Filename')).toHaveValue('Trimmed Intro.mp3');
+
+    fireEvent.click(screen.getByRole('button', { name: /flac/i }));
+    expect(screen.getByLabelText('Output Filename')).toHaveValue('Trimmed Intro.flac');
+    fireEvent.click(screen.getByRole('button', { name: /Export & Download/i }));
+
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          buffer: overrideBuffer,
+          format: 'flac',
+          fileName: 'Trimmed Intro.flac',
+          bypassEditorDsp: true,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(useUiStore.getState().isExportModalOpen).toBe(false);
+      expect(useUiStore.getState().exportOverride).toBeNull();
     });
   });
 });

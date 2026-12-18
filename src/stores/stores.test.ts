@@ -2,8 +2,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, getPresetById } from '../audio/presets';
+import * as bpmDetectorModule from '../audio/bpmDetector';
 import * as demoTrackGeneratorModule from '../audio/demoTrackGenerator';
 import * as hybridAudioEngineModule from '../audio/hybridAudioEngine';
+import * as wavEncoderModule from '../export/wavEncoder';
 import { db } from '../storage/db';
 import { saveCustomPreset, saveLibraryItem, saveProject } from '../storage/studioStorage';
 import { useAudioStore } from './audioStore';
@@ -63,6 +65,7 @@ describe('Zustand Studio Stores', () => {
       projectId: null,
       projectName: 'Untitled Project',
       isExportModalOpen: false,
+      exportOverride: null,
       toasts: [],
     });
     useLibraryStore.setState({
@@ -74,6 +77,10 @@ describe('Zustand Studio Stores', () => {
     });
     useAudioStore.setState({
       buffer: null,
+      originalBuffer: null,
+      originalAudioBlob: null,
+      originalDetectedBpm: null,
+      isBufferModified: false,
       audioBlob: null,
       fileName: null,
       duration: 0,
@@ -365,6 +372,98 @@ describe('Zustand Studio Stores', () => {
       expect(terminateSpy).toHaveBeenCalled();
       expect(useAudioStore.getState().buffer).toBeNull();
     });
+
+    it('supports non-destructive replaceActiveBuffer and restoreOriginalBuffer while preserving original blob and BPM', async () => {
+      vi.stubGlobal('Worker', undefined);
+      const wavSpy = vi.spyOn(wavEncoderModule, 'encodeWav16Bit');
+      const bpmSpy = vi.spyOn(bpmDetectorModule, 'detectBpmFromPcm');
+      const initialBuffer = createMockAudioBuffer(4, 44100);
+      const modifiedBuffer = createMockAudioBuffer(3, 44100);
+
+      const mockEngine = {
+        decodeAudioData: vi.fn().mockResolvedValue(initialBuffer),
+        loadBuffer: vi.fn(),
+        setOnEnded: vi.fn(),
+        setLoop: vi.fn(),
+        seek: vi.fn(),
+        pause: vi.fn(),
+        play: vi.fn(),
+        updateParams: vi.fn(),
+        setABMode: vi.fn(),
+        getIsPlaying: vi.fn().mockReturnValue(false),
+        getSourceTimeSeconds: vi.fn().mockReturnValue(0),
+      } as unknown as hybridAudioEngineModule.HybridAudioEngine;
+      vi.spyOn(hybridAudioEngineModule, 'getAudioEngine').mockReturnValue(mockEngine);
+
+      // Early return when no originalBuffer is loaded
+      await useAudioStore.getState().restoreOriginalBuffer();
+      expect(mockEngine.loadBuffer).not.toHaveBeenCalled();
+
+      const file = new File([new Uint8Array([1, 2, 3])], 'source.mp3', {
+        type: 'audio/mpeg',
+      });
+      await useAudioStore.getState().loadAudioFile(file);
+      const initialBpm = useAudioStore.getState().originalBpm;
+
+      expect(useAudioStore.getState().buffer).toBe(initialBuffer);
+      expect(useAudioStore.getState().originalBuffer).toBe(initialBuffer);
+      expect(useAudioStore.getState().originalAudioBlob).toBe(file);
+      expect(useAudioStore.getState().originalDetectedBpm).toBe(initialBpm);
+      expect(useAudioStore.getState().isBufferModified).toBe(false);
+      expect(bpmSpy).toHaveBeenCalledTimes(1);
+
+      // Simulate active playback before replacing the buffer
+      useAudioStore.setState({ isPlaying: true, currentTime: 1.75 });
+      await useAudioStore.getState().replaceActiveBuffer(modifiedBuffer);
+
+      const modifiedState = useAudioStore.getState();
+      expect(mockEngine.pause).toHaveBeenCalledTimes(1);
+      expect(mockEngine.loadBuffer).toHaveBeenLastCalledWith(modifiedBuffer);
+      expect(modifiedState.buffer).toBe(modifiedBuffer);
+      expect(modifiedState.originalBuffer).toBe(initialBuffer);
+      expect(modifiedState.originalAudioBlob).toBe(file);
+      expect(modifiedState.originalDetectedBpm).toBe(initialBpm);
+      expect(modifiedState.isBufferModified).toBe(true);
+      expect(modifiedState.fileName).toBe('source.mp3');
+      expect(modifiedState.duration).toBe(3);
+      expect(modifiedState.currentTime).toBe(0);
+      expect(modifiedState.isPlaying).toBe(false);
+      expect(modifiedState.peaks.length).toBeGreaterThan(0);
+      expect(modifiedState.isBpmDetecting).toBe(false);
+      expect(modifiedState.originalBpm).toBeGreaterThanOrEqual(60);
+      expect(modifiedState.audioBlob).toBeInstanceOf(Blob);
+      expect(modifiedState.audioBlob?.type).toBe('audio/wav');
+      expect(modifiedState.audioBlob?.size).toBeGreaterThan(44);
+      expect(wavSpy).toHaveBeenCalledTimes(1);
+      expect(bpmSpy).toHaveBeenCalledTimes(2);
+
+      // Restore original buffer non-destructively without re-encoding WAV or re-running BPM detection
+      useAudioStore.setState({ isPlaying: true, currentTime: 0.5 });
+      await useAudioStore.getState().restoreOriginalBuffer();
+
+      const restoredState = useAudioStore.getState();
+      expect(mockEngine.pause).toHaveBeenCalledTimes(2);
+      expect(mockEngine.loadBuffer).toHaveBeenLastCalledWith(initialBuffer);
+      expect(restoredState.buffer).toBe(initialBuffer);
+      expect(restoredState.originalBuffer).toBe(initialBuffer);
+      expect(restoredState.originalAudioBlob).toBe(file);
+      expect(restoredState.isBufferModified).toBe(false);
+      expect(restoredState.duration).toBe(4);
+      expect(restoredState.currentTime).toBe(0);
+      expect(restoredState.isPlaying).toBe(false);
+      expect(restoredState.peaks.length).toBeGreaterThan(0);
+      expect(restoredState.isBpmDetecting).toBe(false);
+      expect(restoredState.originalBpm).toBe(initialBpm);
+      expect(restoredState.audioBlob).toBe(file);
+      expect(wavSpy).toHaveBeenCalledTimes(1);
+      expect(bpmSpy).toHaveBeenCalledTimes(2);
+
+      useAudioStore.getState().reset();
+      expect(useAudioStore.getState().originalBuffer).toBeNull();
+      expect(useAudioStore.getState().originalAudioBlob).toBeNull();
+      expect(useAudioStore.getState().originalDetectedBpm).toBeNull();
+      expect(useAudioStore.getState().isBufferModified).toBe(false);
+    });
   });
 
   describe('useVisualizerStore & useVideoMakerStore & useUiStore', () => {
@@ -432,6 +531,23 @@ describe('Zustand Studio Stores', () => {
 
       useUiStore.getState().dismissToast(toastId);
       expect(useUiStore.getState().toasts).toHaveLength(0);
+    });
+
+    it('opens export modal with override via openExportModalWithOverride and clears override on close', () => {
+      const overrideBuffer = createMockAudioBuffer(1.5, 44100);
+      const override = {
+        buffer: overrideBuffer,
+        title: 'Normalized Cut',
+        bypassEditorDsp: true,
+      };
+
+      useUiStore.getState().openExportModalWithOverride(override);
+      expect(useUiStore.getState().isExportModalOpen).toBe(true);
+      expect(useUiStore.getState().exportOverride).toEqual(override);
+
+      useUiStore.getState().setExportModalOpen(false);
+      expect(useUiStore.getState().isExportModalOpen).toBe(false);
+      expect(useUiStore.getState().exportOverride).toBeNull();
     });
   });
 

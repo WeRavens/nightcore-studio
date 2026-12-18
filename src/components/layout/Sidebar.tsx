@@ -36,7 +36,7 @@ const NAV_ITEMS: ReadonlyArray<NavItemConfig> = [
   { route: 'projects', label: 'My Projects', icon: FolderOpen },
   { route: 'library', label: 'My Library', icon: Disc3 },
   { route: 'presets', label: 'Presets', icon: Sparkles },
-  { route: 'audio-tools', label: 'Audio Tools', icon: Wrench, badge: 'Soon' },
+  { route: 'audio-tools', label: 'Audio Tools', icon: Wrench },
 ];
 
 /**

@@ -40,7 +40,7 @@ function revokeObjectUrlSafely(url: string | null | undefined): void {
 }
 
 /**
- * Local exported media vault displaying MP3/WAV audio and MP4/WebM music videos
+ * Local exported media vault displaying MP3/WAV/FLAC audio and MP4/WebM music videos
  * with inline HTML5 preview, re-download via `saveBlobToDisk`, and deletion.
  */
 export function LibraryView() {
@@ -175,7 +175,7 @@ export function LibraryView() {
             My Library
           </h1>
           <p className="mt-1 text-sm text-[#94A3B8]">
-            Exported MP3, WAV, MP4, and WebM productions stored locally for instant playback.
+            Exported MP3, WAV, FLAC, MP4, and WebM productions stored locally for instant playback.
           </p>
         </div>
 

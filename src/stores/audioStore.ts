@@ -5,12 +5,17 @@ import { generateDemoTrackBuffer } from '../audio/demoTrackGenerator';
 import { getAudioEngine } from '../audio/hybridAudioEngine';
 import { clampSourceTime } from '../audio/math';
 import { extractWaveformPeaks } from '../audio/waveformPeaks';
+import { encodeWav16Bit } from '../export/wavEncoder';
 import { useEditorStore } from './editorStore';
 
 const WAVEFORM_BAR_COUNT = 200;
 
 export interface AudioState {
   buffer: AudioBuffer | null;
+  originalBuffer: AudioBuffer | null;
+  originalAudioBlob: Blob | null;
+  originalDetectedBpm: number | null;
+  isBufferModified: boolean;
   audioBlob: Blob | null;
   fileName: string | null;
   duration: number;
@@ -28,6 +33,8 @@ export interface AudioState {
     fallbackDuration: number,
     fallbackBpm: number | null,
   ) => Promise<void>;
+  replaceActiveBuffer: (newBuffer: AudioBuffer) => Promise<void>;
+  restoreOriginalBuffer: () => Promise<void>;
   togglePlay: () => Promise<void>;
   pause: () => void;
   seek: (timeSeconds: number) => void;
@@ -200,14 +207,19 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     rafHandle = requestAnimationFrame(tick);
   };
 
-  const applyDecodedBuffer = async (
-    buffer: AudioBuffer,
-    audioBlob: Blob | null,
-    fileName: string,
-    knownBpm: number | null = null,
-    expectedGeneration?: number,
-  ) => {
-    const gen = expectedGeneration ?? ++loadGeneration;
+  const applyBufferToEngineAndStore = async (options: {
+    buffer: AudioBuffer;
+    audioBlob: Blob | null;
+    fileName?: string;
+    originalBuffer?: AudioBuffer | null;
+    originalAudioBlob?: Blob | null;
+    originalDetectedBpm?: number | null;
+    isBufferModified: boolean;
+    knownBpm?: number | null;
+    pauseBeforeLoad?: boolean;
+    expectedGeneration?: number;
+  }) => {
+    const gen = options.expectedGeneration ?? ++loadGeneration;
     if (gen !== loadGeneration) {
       return;
     }
@@ -215,47 +227,66 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     stopTimePolling();
 
     const engine = getAudioEngine();
-    engine.loadBuffer(buffer);
+    if (options.pauseBeforeLoad) {
+      try {
+        engine.pause();
+      } catch {
+        // Guarded when AudioContext is absent.
+      }
+    }
+    engine.loadBuffer(options.buffer);
     engine.setLoop(get().isLooping);
     engine.setOnEnded(() => {
       stopTimePolling();
       set({ isPlaying: false, currentTime: get().duration });
     });
 
-    const channels = extractChannels(buffer);
+    const channels = extractChannels(options.buffer);
     const peaks = extractWaveformPeaks(channels, WAVEFORM_BAR_COUNT);
     const duration =
-      Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 0;
+      Number.isFinite(options.buffer.duration) && options.buffer.duration > 0
+        ? options.buffer.duration
+        : 0;
 
+    const basePatch: Partial<AudioState> = {
+      buffer: options.buffer,
+      audioBlob: options.audioBlob,
+      isBufferModified: options.isBufferModified,
+      duration,
+      isPlaying: false,
+      currentTime: 0,
+      peaks,
+      ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
+      ...(options.originalBuffer !== undefined ? { originalBuffer: options.originalBuffer } : {}),
+      ...(options.originalAudioBlob !== undefined
+        ? { originalAudioBlob: options.originalAudioBlob }
+        : {}),
+      ...(options.originalDetectedBpm !== undefined
+        ? { originalDetectedBpm: options.originalDetectedBpm }
+        : {}),
+    };
+
+    const knownBpm = options.knownBpm ?? null;
     if (knownBpm !== null) {
       set({
-        buffer,
-        audioBlob,
-        fileName,
-        duration,
+        ...basePatch,
         originalBpm: knownBpm,
         isBpmDetecting: false,
-        isPlaying: false,
-        currentTime: 0,
-        peaks,
       });
       return;
     }
 
     set({
-      buffer,
-      audioBlob,
-      fileName,
-      duration,
+      ...basePatch,
       originalBpm: null,
       isBpmDetecting: true,
-      isPlaying: false,
-      currentTime: 0,
-      peaks,
     });
 
-    const monoSamples = mixBufferToMono(buffer);
-    const detectedBpm = await detectBpmWithWorkerOrFallback(monoSamples, buffer.sampleRate);
+    const monoSamples = mixBufferToMono(options.buffer);
+    const detectedBpm = await detectBpmWithWorkerOrFallback(
+      monoSamples,
+      options.buffer.sampleRate,
+    );
     if (gen !== loadGeneration) {
       return;
     }
@@ -263,11 +294,35 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     set({
       originalBpm: detectedBpm,
       isBpmDetecting: false,
+      ...(!options.isBufferModified ? { originalDetectedBpm: detectedBpm } : {}),
     });
   };
 
+  const applyDecodedBuffer = async (
+    buffer: AudioBuffer,
+    audioBlob: Blob | null,
+    fileName: string,
+    knownBpm: number | null = null,
+    expectedGeneration?: number,
+  ) =>
+    applyBufferToEngineAndStore({
+      buffer,
+      audioBlob,
+      fileName,
+      originalBuffer: buffer,
+      originalAudioBlob: audioBlob,
+      originalDetectedBpm: knownBpm,
+      isBufferModified: false,
+      knownBpm,
+      expectedGeneration,
+    });
+
   return {
     buffer: null,
+    originalBuffer: null,
+    originalAudioBlob: null,
+    originalDetectedBpm: null,
+    isBufferModified: false,
     audioBlob: null,
     fileName: null,
     duration: 0,
@@ -314,6 +369,10 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         stopTimePolling();
         set({
           buffer: null,
+          originalBuffer: null,
+          originalAudioBlob: audioBlob,
+          originalDetectedBpm: fallbackBpm,
+          isBufferModified: false,
           audioBlob,
           fileName,
           duration: fallbackDuration,
@@ -335,6 +394,34 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         return;
       }
       await applyDecodedBuffer(buffer, audioBlob, fileName, fallbackBpm, gen);
+    },
+
+    replaceActiveBuffer: async (newBuffer) => {
+      const channels = extractChannels(newBuffer);
+      const audioBlob = encodeWav16Bit(channels, newBuffer.sampleRate);
+      await applyBufferToEngineAndStore({
+        buffer: newBuffer,
+        audioBlob,
+        isBufferModified: true,
+        pauseBeforeLoad: true,
+      });
+    },
+
+    restoreOriginalBuffer: async () => {
+      const { originalBuffer, originalAudioBlob, originalDetectedBpm } = get();
+      if (!originalBuffer) {
+        return;
+      }
+      const audioBlob =
+        originalAudioBlob ??
+        encodeWav16Bit(extractChannels(originalBuffer), originalBuffer.sampleRate);
+      await applyBufferToEngineAndStore({
+        buffer: originalBuffer,
+        audioBlob,
+        isBufferModified: false,
+        knownBpm: originalDetectedBpm,
+        pauseBeforeLoad: true,
+      });
     },
 
     togglePlay: async () => {
@@ -407,6 +494,10 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       }
       set({
         buffer: null,
+        originalBuffer: null,
+        originalAudioBlob: null,
+        originalDetectedBpm: null,
+        isBufferModified: false,
         audioBlob: null,
         fileName: null,
         duration: 0,

@@ -24,7 +24,7 @@ export type VideoResolution = '720p' | '1080p';
 
 export type VideoFps = 30 | 60;
 
-export type AudioExportFormat = 'mp3' | 'wav';
+export type AudioExportFormat = 'mp3' | 'wav' | 'flac';
 
 export type SampleRateOption = 44100 | 48000;
 
@@ -88,7 +88,7 @@ export interface LibraryItemRecord {
   projectId?: string | null;
   title: string;
   type: 'audio' | 'video';
-  format: AudioExportFormat | 'mp4' | 'webm';
+  format: 'mp3' | 'wav' | 'flac' | 'mp4' | 'webm';
   blobId: string;
   sizeBytes: number;
   duration: number;

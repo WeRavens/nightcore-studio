@@ -54,6 +54,7 @@ export function getLibraryDownloadMeta(
   const mimeMap: Record<LibraryItemRecord['format'], string> = {
     mp3: 'audio/mpeg',
     wav: 'audio/wav',
+    flac: 'audio/flac',
     mp4: 'video/mp4',
     webm: 'video/webm',
   };

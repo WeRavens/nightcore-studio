@@ -4,7 +4,19 @@ import { DEFAULT_EDITOR_PARAMS } from '../audio/presets';
 import * as fileSaveAdapter from '../storage/fileSaveAdapter';
 import { StorageQuotaError } from '../storage/studioStorage';
 import { useLibraryStore } from '../stores/libraryStore';
-import { exportAudioProject } from './audioExporter';
+import { ensureExportExtension, exportAudioProject } from './audioExporter';
+
+async function readBlobBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read Blob'));
+    reader.readAsArrayBuffer(blob);
+  });
+}
 
 function createMockAudioBuffer(sampleRate = 44100, length = 4410): AudioBuffer {
   const left = new Float32Array(length);
@@ -149,5 +161,109 @@ describe('exportAudioProject', () => {
     expect(result.saveOutcome).toBe('download');
     expect(downloadSpy).toHaveBeenCalledWith(result.blob, 'QuotaTest.wav', 'audio/wav');
     expect(result.sizeBytes).toBe(44 + 1000 * 4);
+  });
+
+  it('encodes lossless FLAC with audio/flac mimeType and ensures .flac extension', async () => {
+    const rendered = createMockAudioBuffer(44100, 4410);
+    vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
+    const downloadSpy = vi
+      .spyOn(fileSaveAdapter, 'downloadBlob')
+      .mockImplementation(() => {});
+    const saveLibSpy = vi.fn().mockResolvedValue({ id: 'lib-flac' });
+    vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
+      ...useLibraryStore.getState(),
+      saveLibraryItem: saveLibSpy,
+    });
+
+    expect(ensureExportExtension('Track.wav', 'flac')).toBe('Track.flac');
+    expect(ensureExportExtension('Track.flac', 'mp3')).toBe('Track.mp3');
+
+    const result = await exportAudioProject({
+      buffer: rendered,
+      params: { ...DEFAULT_EDITOR_PARAMS, activePresetId: null },
+      format: 'flac',
+      sampleRate: 44100,
+      fileName: 'Lossless Track.wav',
+      projectId: 'proj-flac',
+    });
+
+    expect(result.blob.type).toBe('audio/flac');
+    const header = new Uint8Array(await readBlobBuffer(result.blob)).subarray(0, 4);
+    expect(Array.from(header)).toEqual([0x66, 0x4c, 0x61, 0x43]);
+    expect(downloadSpy).toHaveBeenCalledWith(
+      result.blob,
+      'Lossless Track.flac',
+      'audio/flac',
+    );
+    expect(saveLibSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'proj-flac',
+        title: 'Lossless Track',
+        type: 'audio',
+        format: 'flac',
+        sampleRate: 44100,
+        bitrate: undefined,
+      }),
+    );
+  });
+
+  it('bypasses renderTransformedAudio when bypassEditorDsp is true and resamples only when sampleRate differs', async () => {
+    const directBuffer = createMockAudioBuffer(44100, 2205);
+    const renderSpy = vi.spyOn(offlineRenderer, 'renderTransformedAudio');
+    vi.spyOn(fileSaveAdapter, 'downloadBlob').mockImplementation(() => {});
+    vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
+      ...useLibraryStore.getState(),
+      saveLibraryItem: vi.fn().mockResolvedValue({ id: 'lib-bypass' }),
+    });
+
+    const sameRateResult = await exportAudioProject({
+      buffer: directBuffer,
+      params: { ...DEFAULT_EDITOR_PARAMS, speed: 1.5, reverbMix: 50, activePresetId: null },
+      format: 'wav',
+      sampleRate: 44100,
+      fileName: 'ToolOutput.wav',
+      bypassEditorDsp: true,
+    });
+
+    expect(renderSpy).not.toHaveBeenCalled();
+    expect(sameRateResult.sizeBytes).toBe(44 + 2205 * 4);
+
+    // Resample path when buffer.sampleRate !== requested sampleRate
+    const resampledBuffer = createMockAudioBuffer(48000, 2400);
+    const connectMock = vi.fn();
+    const startMock = vi.fn();
+    const startRenderingMock = vi.fn().mockResolvedValue(resampledBuffer);
+    const fakeSource = {
+      buffer: null as AudioBuffer | null,
+      connect: connectMock,
+      start: startMock,
+    };
+    const fakeDestination = {};
+    const offlineCtorSpy = vi.fn().mockImplementation(() => ({
+      destination: fakeDestination,
+      createBufferSource: () => fakeSource,
+      startRendering: startRenderingMock,
+    }));
+    vi.stubGlobal('OfflineAudioContext', offlineCtorSpy);
+
+    try {
+      const resampledResult = await exportAudioProject({
+        buffer: directBuffer,
+        params: { ...DEFAULT_EDITOR_PARAMS, speed: 1.5, activePresetId: null },
+        format: 'wav',
+        sampleRate: 48000,
+        fileName: 'ToolOutput48k.wav',
+        bypassEditorDsp: true,
+      });
+
+      expect(renderSpy).not.toHaveBeenCalled();
+      expect(offlineCtorSpy).toHaveBeenCalledWith(2, 2400, 48000);
+      expect(fakeSource.buffer).toBe(directBuffer);
+      expect(connectMock).toHaveBeenCalledWith(fakeDestination);
+      expect(startMock).toHaveBeenCalledWith(0);
+      expect(resampledResult.sizeBytes).toBe(44 + 2400 * 4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
