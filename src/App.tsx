@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { PwaUpdateBanner } from './components/common/PwaUpdateBanner';
 import { ToastContainer } from './components/common/ToastContainer';
 import { ExportAudioModal } from './components/export/ExportAudioModal';
 import { StudioShell } from './components/layout/StudioShell';
@@ -60,6 +61,7 @@ export function App() {
     <ErrorBoundary>
       <StudioShell>{renderActiveView(activeRoute)}</StudioShell>
       {isExportModalOpen && <ExportAudioModal />}
+      <PwaUpdateBanner />
       <ToastContainer />
     </ErrorBoundary>
   );
