@@ -1,7 +1,12 @@
 import type { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import soundtouchProcessorUrl from '@soundtouchjs/audio-worklet/processor?url';
 import type { EditorParams } from '../types/studio';
-import { applyParamsToChain, createEffectChain, type AudioEffectChain } from './audioChain';
+import {
+  applyParamsToChain,
+  createEffectChain,
+  rampAudioParam,
+  type AudioEffectChain,
+} from './audioChain';
 import { clampPitch, clampSourceTime, clampSpeed } from './math';
 import { DEFAULT_EDITOR_PARAMS } from './presets';
 
@@ -165,7 +170,7 @@ export class HybridAudioEngine {
     const clamped = clampSourceTime(timeSeconds, duration);
     this.pausedSourceTime = clamped;
 
-    if (!this.isPlaying || !this.ctx || !this.chain || !this.buffer) {
+    if (!this.isPlaying || !this.ctx || !this.chain || !this.buffer || !this.activeBranch) {
       this.anchorSourceTime = clamped;
       this.anchorContextTime = getSafeContextTime(this.ctx);
       return;
@@ -179,7 +184,7 @@ export class HybridAudioEngine {
     const currentPos = this.getSourceTimeSeconds();
     this.loop = Boolean(loop);
 
-    if (this.isPlaying && this.ctx) {
+    if (this.isPlaying && this.ctx && this.activeBranch) {
       this.anchorSourceTime = currentPos;
       this.anchorContextTime = getSafeContextTime(this.ctx);
     }
@@ -214,6 +219,8 @@ export class HybridAudioEngine {
           if (
             registered &&
             this.isPlaying &&
+            this.activeBranch &&
+            !this.activeBranch.workletNode &&
             gen === this.playbackGeneration &&
             this.shouldUseSoundTouch()
           ) {
@@ -226,7 +233,7 @@ export class HybridAudioEngine {
     const now = getSafeContextTime(this.ctx);
     applyParamsToChain(this.chain, this.params, this.abMode === 'A', now);
 
-    if (!this.isPlaying || !this.buffer) {
+    if (!this.isPlaying || !this.buffer || !this.activeBranch) {
       return;
     }
 
@@ -259,7 +266,7 @@ export class HybridAudioEngine {
     const now = getSafeContextTime(this.ctx);
     applyParamsToChain(this.chain, this.params, mode === 'A', now);
 
-    if (!this.isPlaying || !this.buffer) {
+    if (!this.isPlaying || !this.buffer || !this.activeBranch) {
       this.pausedSourceTime = currentPos;
       return;
     }
@@ -271,6 +278,8 @@ export class HybridAudioEngine {
         if (
           registered &&
           this.isPlaying &&
+          this.activeBranch &&
+          !this.activeBranch.workletNode &&
           gen === this.playbackGeneration &&
           this.shouldUseSoundTouch()
         ) {
@@ -289,7 +298,7 @@ export class HybridAudioEngine {
     if (duration <= 0) {
       return 0;
     }
-    if (!this.isPlaying || !this.ctx) {
+    if (!this.isPlaying || !this.ctx || !this.activeBranch) {
       return clampSourceTime(this.pausedSourceTime, duration);
     }
 
@@ -520,19 +529,7 @@ export class HybridAudioEngine {
       this.activeBranch = null;
       this.fadingBranches.add(oldBranch);
 
-      const g = oldBranch.branchGain.gain;
-      if (typeof g.cancelScheduledValues === 'function') {
-        g.cancelScheduledValues(now);
-      }
-      if (
-        typeof g.setValueAtTime === 'function' &&
-        typeof g.linearRampToValueAtTime === 'function'
-      ) {
-        g.setValueAtTime(g.value, now);
-        g.linearRampToValueAtTime(0, now + rampSeconds);
-      } else {
-        g.value = 0;
-      }
+      rampAudioParam(oldBranch.branchGain.gain, 0, now, rampSeconds);
 
       try {
         oldBranch.source.stop(now + rampSeconds + 0.001);

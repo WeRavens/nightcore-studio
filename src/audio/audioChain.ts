@@ -50,20 +50,55 @@ function clampRange(value: number, min: number, max: number, fallback: number): 
   return Math.min(max, Math.max(min, value));
 }
 
-function setAudioParam(param: AudioParam, targetValue: number, currentTime?: number): void {
+/**
+ * Ramp an `AudioParam` smoothly from its live value at `currentTime` to `targetValue` over `rampSeconds`.
+ * Prefers `cancelAndHoldAtTime` when supported; otherwise captures `param.value` before `cancelScheduledValues`.
+ */
+export function rampAudioParam(
+  param: AudioParam,
+  targetValue: number,
+  currentTime: number,
+  rampSeconds = PARAM_RAMP_SECONDS
+): void {
   const safeValue = Number.isFinite(targetValue) ? targetValue : 0;
-  if (currentTime !== undefined && Number.isFinite(currentTime) && currentTime >= 0) {
+  const safeTime = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+  const safeRamp =
+    Number.isFinite(rampSeconds) && rampSeconds > 0 ? rampSeconds : PARAM_RAMP_SECONDS;
+
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    param.cancelAndHoldAtTime(safeTime);
+    const heldValue = Number.isFinite(param.value) ? param.value : safeValue;
+    if (
+      typeof param.setValueAtTime === 'function' &&
+      typeof param.linearRampToValueAtTime === 'function'
+    ) {
+      param.setValueAtTime(heldValue, safeTime);
+      param.linearRampToValueAtTime(safeValue, safeTime + safeRamp);
+      return;
+    }
+  } else {
+    const currentValue = Number.isFinite(param.value) ? param.value : safeValue;
     if (typeof param.cancelScheduledValues === 'function') {
-      param.cancelScheduledValues(currentTime);
+      param.cancelScheduledValues(safeTime);
     }
     if (
       typeof param.setValueAtTime === 'function' &&
       typeof param.linearRampToValueAtTime === 'function'
     ) {
-      param.setValueAtTime(param.value, currentTime);
-      param.linearRampToValueAtTime(safeValue, currentTime + PARAM_RAMP_SECONDS);
+      param.setValueAtTime(currentValue, safeTime);
+      param.linearRampToValueAtTime(safeValue, safeTime + safeRamp);
       return;
     }
+  }
+
+  param.value = safeValue;
+}
+
+function setAudioParam(param: AudioParam, targetValue: number, currentTime?: number): void {
+  const safeValue = Number.isFinite(targetValue) ? targetValue : 0;
+  if (currentTime !== undefined && Number.isFinite(currentTime) && currentTime >= 0) {
+    rampAudioParam(param, safeValue, currentTime, PARAM_RAMP_SECONDS);
+    return;
   }
   param.value = safeValue;
 }

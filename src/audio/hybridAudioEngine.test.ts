@@ -19,7 +19,9 @@ class MockAudioParam {
 
   setValueAtTime = vi.fn((value: number, startTime: number) => {
     this.history.push({ type: 'set', value, time: startTime });
-    this._value = value;
+    if (startTime <= this.getTime()) {
+      this._value = value;
+    }
     return this;
   });
 
@@ -33,9 +35,16 @@ class MockAudioParam {
     return this;
   });
 
-  cancelScheduledValues = vi.fn((_cancelTime: number) => {
+  cancelScheduledValues = vi.fn((cancelTime: number) => {
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (this.history[i].time >= cancelTime) {
+        this.history.splice(i, 1);
+      }
+    }
     return this;
   });
+
+  cancelAndHoldAtTime?: (cancelTime: number) => AudioParam;
 
   constructor(initialValue: number, getTime: () => number) {
     this._value = initialValue;
@@ -45,9 +54,23 @@ class MockAudioParam {
   get value(): number {
     const now = this.getTime();
     let current = this._value;
+    let prevTime = 0;
     for (const ev of this.history) {
-      if (now >= ev.time) {
-        current = ev.value;
+      if (ev.type === 'set') {
+        if (now >= ev.time) {
+          current = ev.value;
+          prevTime = ev.time;
+        }
+      } else {
+        if (now >= ev.time) {
+          current = ev.value;
+          prevTime = ev.time;
+        } else if (now > prevTime && ev.time > prevTime) {
+          const ratio = (now - prevTime) / (ev.time - prevTime);
+          return current + (ev.value - current) * ratio;
+        } else {
+          break;
+        }
       }
     }
     return current;
@@ -513,6 +536,136 @@ describe('audioChain, HybridAudioEngine, and offlineRenderer', () => {
       expect(engine.getIsPlaying()).toBe(false);
       expect(engine.getSourceTimeSeconds()).toBe(30);
       expect(onEnded).toHaveBeenCalledTimes(1);
+
+      engine.dispose();
+    });
+
+    it('handles seek, setABMode, updateParams, and pause during async play() startup without leaking sources or corrupting time', async () => {
+      let resolveResume!: () => void;
+      mockCtx.state = 'suspended';
+      mockCtx.resume = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveResume = () => {
+              mockCtx.state = 'running';
+              resolve();
+            };
+          })
+      );
+
+      const engine = new HybridAudioEngine({
+        context: mockCtx as unknown as AudioContext,
+      });
+      engine.loadBuffer(createMockAudioBuffer(120, 44100, 2));
+      engine.updateParams({ ...DEFAULT_EDITOR_PARAMS, speed: 2.0 });
+
+      // Start async play() while suspended; activeBranch is still null while awaiting resume()
+      const playPromise = engine.play();
+      mockCtx.currentTime = 12;
+
+      // Before activeBranch exists, sourceTime must stay at pausedSourceTime (0), not drift
+      expect(engine.getSourceTimeSeconds()).toBe(0);
+
+      // Seek, toggle A/B, and updateParams during async startup must NOT spawn extra AudioBufferSourceNodes
+      engine.seek(42);
+      expect(engine.getSourceTimeSeconds()).toBe(42);
+      engine.setABMode('A');
+      engine.updateParams({ ...DEFAULT_EDITOR_PARAMS, speed: 1.5, bassDb: 4 });
+      expect(mockCtx.createdSources).toHaveLength(0);
+
+      // Finish resuming -> exactly ONE source node starts at the seeked offset (42)
+      resolveResume();
+      await playPromise;
+      expect(mockCtx.createdSources).toHaveLength(1);
+      expect(mockCtx.createdSources[0].start).toHaveBeenCalledWith(0, 42);
+      expect(engine.getSourceTimeSeconds()).toBe(42);
+
+      engine.dispose();
+
+      // Also verify pause() during async play() startup cancels cleanly without starting any source
+      const mockCtx2 = new MockAudioContext();
+      let resolveResume2!: () => void;
+      mockCtx2.state = 'suspended';
+      mockCtx2.resume = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveResume2 = () => {
+              mockCtx2.state = 'running';
+              resolve();
+            };
+          })
+      );
+      const engine2 = new HybridAudioEngine({
+        context: mockCtx2 as unknown as AudioContext,
+      });
+      engine2.loadBuffer(createMockAudioBuffer(60, 44100, 2));
+      engine2.seek(18);
+      const playPromise2 = engine2.play();
+      mockCtx2.currentTime = 5;
+      engine2.pause();
+      resolveResume2();
+      await playPromise2;
+
+      expect(mockCtx2.createdSources).toHaveLength(0);
+      expect(engine2.getIsPlaying()).toBe(false);
+      expect(engine2.getSourceTimeSeconds()).toBe(18);
+
+      engine2.dispose();
+    });
+
+    it('preserves active mid-ramp value in applyParamsToChain and crossfadeToBranch before cancelling scheduled values', async () => {
+      // 1. applyParamsToChain fallback (without cancelAndHoldAtTime)
+      const chain = createEffectChain(mockCtx as unknown as BaseAudioContext);
+      mockCtx.currentTime = 0;
+      applyParamsToChain(chain, { ...DEFAULT_EDITOR_PARAMS, bassDb: 10 }, false, 0);
+
+      // At 7.5ms (halfway through 15ms ramp from 0 -> 10 dB), bass gain is 5 dB
+      mockCtx.currentTime = 0.0075;
+      expect(chain.bassFilter.gain.value).toBeCloseTo(5, 5);
+
+      applyParamsToChain(chain, { ...DEFAULT_EDITOR_PARAMS, bassDb: -4 }, false, 0.0075);
+      const bassParam = chain.bassFilter.gain as unknown as MockAudioParam;
+      const lastBassSet = bassParam.setValueAtTime.mock.calls.at(-1);
+      expect(lastBassSet?.[0]).toBeCloseTo(5, 5);
+      expect(lastBassSet?.[1]).toBeCloseTo(0.0075, 6);
+
+      // 2. applyParamsToChain prefers cancelAndHoldAtTime when available
+      const trebleParam = chain.trebleFilter.gain as unknown as MockAudioParam;
+      const cancelAndHoldSpy = vi.fn((cancelTime: number) => {
+        const held = trebleParam.value;
+        trebleParam.cancelScheduledValues(cancelTime);
+        trebleParam.setValueAtTime(held, cancelTime);
+        return trebleParam as unknown as AudioParam;
+      });
+      trebleParam.cancelAndHoldAtTime = cancelAndHoldSpy;
+      mockCtx.currentTime = 0.02;
+      applyParamsToChain(chain, { ...DEFAULT_EDITOR_PARAMS, trebleDb: 8 }, false, 0.02);
+      mockCtx.currentTime = 0.0275;
+      applyParamsToChain(chain, { ...DEFAULT_EDITOR_PARAMS, trebleDb: 2 }, false, 0.0275);
+      expect(cancelAndHoldSpy).toHaveBeenCalledWith(0.0275);
+      expect(trebleParam.setValueAtTime.mock.calls.at(-1)?.[0]).toBeCloseTo(4, 5);
+
+      // 3. crossfadeToBranch mid-ramp (< 15ms) preserves interpolated branchGain value
+      const engineCtx = new MockAudioContext();
+      const engine = new HybridAudioEngine({
+        context: engineCtx as unknown as AudioContext,
+      });
+      engine.loadBuffer(createMockAudioBuffer(60, 44100, 2));
+      await engine.play();
+
+      engineCtx.currentTime = 1.0;
+      engine.setABMode('A');
+      const branch2Gain = engineCtx.createdGains.at(-1)!.gain;
+
+      // 7.5ms into the 0 -> 1 fade-in ramp, branch2Gain.value is ~0.5
+      engineCtx.currentTime = 1.0075;
+      expect(branch2Gain.value).toBeCloseTo(0.5, 5);
+
+      // Rapid toggle back to 'B' must capture ~0.5 before cancelling the fade-in ramp
+      engine.setABMode('B');
+      const fadeOutSetCall = branch2Gain.setValueAtTime.mock.calls.at(-1);
+      expect(fadeOutSetCall?.[0]).toBeCloseTo(0.5, 5);
+      expect(fadeOutSetCall?.[1]).toBeCloseTo(1.0075, 6);
 
       engine.dispose();
     });
