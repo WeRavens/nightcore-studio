@@ -15,6 +15,7 @@ import { BUILTIN_PRESETS } from '../audio/presets';
 import * as videoExporterModule from '../export/videoExporter';
 import * as fileSaveAdapterModule from '../storage/fileSaveAdapter';
 import { db } from '../storage/db';
+import { StorageQuotaError } from '../storage/studioStorage';
 import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
 import { useLibraryStore } from '../stores/libraryStore';
@@ -106,6 +107,11 @@ describe('EditorView & VideoMakerView', () => {
       });
 
       render(<EditorView />);
+
+      // Accessible h1 landmark remains present when a track is loaded
+      expect(
+        screen.getByRole('heading', { level: 1, name: /Nightcore Editor/i }),
+      ).toBeInTheDocument();
 
       // 5 Visualizer modes
       const modeGroup = screen.getByRole('group', { name: 'Visualizer mode' });
@@ -264,6 +270,15 @@ describe('EditorView & VideoMakerView', () => {
       expect(togglePlaySpy).toHaveBeenCalledTimes(1);
       expect(useEditorStore.getState().abMode).toBe('A');
       expect(setLoopSpy).toHaveBeenCalledTimes(1);
+
+      // Guarded when Export Audio modal is open
+      useUiStore.setState({ isExportModalOpen: true });
+      fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+      fireEvent.keyDown(window, { key: 'b', code: 'KeyB' });
+      fireEvent.keyDown(window, { key: 'l', code: 'KeyL' });
+      expect(togglePlaySpy).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().abMode).toBe('A');
+      expect(setLoopSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -323,9 +338,9 @@ describe('EditorView & VideoMakerView', () => {
         originalBpm: 128,
       });
 
-      const saveDiskSpy = vi
-        .spyOn(fileSaveAdapterModule, 'saveBlobToDisk')
-        .mockResolvedValue('download');
+      const downloadSpy = vi
+        .spyOn(fileSaveAdapterModule, 'downloadBlob')
+        .mockImplementation(() => {});
       const saveLibSpy = vi
         .spyOn(useLibraryStore.getState(), 'saveLibraryItem')
         .mockResolvedValue({
@@ -378,7 +393,7 @@ describe('EditorView & VideoMakerView', () => {
         expect(useVideoMakerStore.getState().renderProgress).toBe(0);
       });
 
-      expect(saveDiskSpy).not.toHaveBeenCalled();
+      expect(downloadSpy).not.toHaveBeenCalled();
       expect(saveLibSpy).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -420,9 +435,9 @@ describe('EditorView & VideoMakerView', () => {
           };
         },
       );
-      const saveDiskSpy = vi
-        .spyOn(fileSaveAdapterModule, 'saveBlobToDisk')
-        .mockResolvedValue('download');
+      const downloadSpy = vi
+        .spyOn(fileSaveAdapterModule, 'downloadBlob')
+        .mockImplementation(() => {});
       const saveLibSpy = vi
         .spyOn(useLibraryStore.getState(), 'saveLibraryItem')
         .mockResolvedValue({
@@ -444,11 +459,6 @@ describe('EditorView & VideoMakerView', () => {
       });
 
       await waitFor(() => {
-        expect(saveDiskSpy).toHaveBeenCalledWith(
-          mockVideoBlob,
-          'Aurora Nightcore [Nightcore Video].mp4',
-          'video/mp4',
-        );
         expect(saveLibSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             title: 'Aurora Nightcore',
@@ -458,8 +468,53 @@ describe('EditorView & VideoMakerView', () => {
             resolution: '1280x720',
           }),
         );
+        expect(downloadSpy).toHaveBeenCalledWith(
+          mockVideoBlob,
+          'Aurora Nightcore [Nightcore Video].mp4',
+          'video/mp4',
+        );
       });
       expect(useVideoMakerStore.getState().isRendering).toBe(false);
+    });
+
+    it('still triggers downloadBlob when My Library hits StorageQuotaError', async () => {
+      useAudioStore.setState({
+        buffer: createMockAudioBuffer(40),
+        fileName: 'quota.mp3',
+        duration: 40,
+        originalBpm: 128,
+      });
+
+      const mockVideoBlob = new Blob(['mp4-quota'], { type: 'video/mp4' });
+      vi.spyOn(videoExporterModule, 'exportMusicVideo').mockResolvedValue({
+        blob: mockVideoBlob,
+        format: 'mp4',
+        width: 1280,
+        height: 720,
+      });
+      const downloadSpy = vi
+        .spyOn(fileSaveAdapterModule, 'downloadBlob')
+        .mockImplementation(() => {});
+      vi.spyOn(useLibraryStore.getState(), 'saveLibraryItem').mockRejectedValue(
+        new StorageQuotaError('Storage full'),
+      );
+
+      render(<VideoMakerView />);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Render Video/i }));
+      });
+
+      await waitFor(() => {
+        expect(downloadSpy).toHaveBeenCalledWith(
+          mockVideoBlob,
+          'quota [Nightcore Video].mp4',
+          'video/mp4',
+        );
+      });
+      expect(
+        useUiStore.getState().toasts.some((t) => t.variant === 'warning'),
+      ).toBe(true);
     });
   });
 });

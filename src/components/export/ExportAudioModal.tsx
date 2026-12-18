@@ -4,6 +4,7 @@ import {
   Check,
   Download,
   FileAudio,
+  FolderOutput,
   Loader2,
   X,
 } from 'lucide-react';
@@ -14,6 +15,13 @@ import {
   exportAudioProject,
   type AudioExportStage,
 } from '../../export/audioExporter';
+import {
+  isPickerUnsupportedError,
+  isSaveFilePickerSupported,
+  pickSaveFileHandle,
+  type FileSaveMode,
+  type FileSystemFileHandleLike,
+} from '../../storage/fileSaveAdapter';
 import { useAudioStore } from '../../stores/audioStore';
 import { useEditorStore } from '../../stores/editorStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -150,14 +158,18 @@ export function ExportAudioModal({
       ? 44 + Math.ceil(totalEstimatedSeconds * sampleRate) * 4
       : Math.ceil(((bitrateKbps * 1000) / 8) * totalEstimatedSeconds);
 
+  const supportsSavePicker = isSaveFilePickerSupported();
+
   const handleFormatChange = (nextFormat: AudioExportFormat) => {
     setFormat(nextFormat);
     setFileName((prev) => ensureExportExtension(prev, nextFormat));
     setErrorMessage(null);
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const runExport = async (
+    saveMode: FileSaveMode,
+    fileHandle?: FileSystemFileHandleLike,
+  ) => {
     if (isExporting) {
       return;
     }
@@ -180,6 +192,8 @@ export function ExportAudioModal({
         bitrateKbps,
         fileName,
         saveToDisk: true,
+        saveMode,
+        fileHandle,
         saveToLibrary,
         projectId,
         onProgress: (p, currentStage) => {
@@ -191,7 +205,12 @@ export function ExportAudioModal({
       });
 
       if (result.saveOutcome === 'cancelled') {
-        addToast('Audio export cancelled.', 'info');
+        addToast(
+          result.savedToLibrary
+            ? 'Saved to My Library, but file save was cancelled.'
+            : 'Audio export cancelled.',
+          'info',
+        );
         setIsExporting(false);
         setProgress(0);
         setStage(null);
@@ -224,6 +243,47 @@ export function ExportAudioModal({
       setIsExporting(false);
       setStage(null);
     }
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    await runExport('download');
+  };
+
+  const handleSaveAs = async () => {
+    if (isExporting) {
+      return;
+    }
+    if (!buffer) {
+      setErrorMessage('Load an audio track before exporting.');
+      return;
+    }
+
+    setErrorMessage(null);
+    const resolvedFileName = ensureExportExtension(fileName, format);
+    const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+
+    let fileHandle: FileSystemFileHandleLike | null = null;
+    try {
+      // Acquire handle synchronously on click before async DSP rendering expires transient activation.
+      fileHandle = await pickSaveFileHandle(resolvedFileName, mimeType);
+    } catch (err) {
+      if (isPickerUnsupportedError(err)) {
+        await runExport('download');
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Unable to open Save As dialog.';
+      setErrorMessage(message);
+      return;
+    }
+
+    if (!fileHandle) {
+      addToast('Audio export cancelled.', 'info');
+      return;
+    }
+
+    await runExport('picker', fileHandle);
   };
 
   const progressPercent = Math.round(Math.min(1, Math.max(0, progress)) * 100);
@@ -461,7 +521,7 @@ export function ExportAudioModal({
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
             <button
               type="button"
               onClick={closeModal}
@@ -470,6 +530,17 @@ export function ExportAudioModal({
             >
               Cancel
             </button>
+            {supportsSavePicker && (
+              <button
+                type="button"
+                onClick={handleSaveAs}
+                disabled={isExporting || !buffer}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#22D3EE]/40 bg-[#111B30] px-4 py-2.5 text-sm font-medium text-[#22D3EE] transition hover:border-[#22D3EE] hover:bg-[#06B6D4]/15 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <FolderOutput className="h-4 w-4" />
+                <span>Save As...</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={isExporting || !buffer}
@@ -483,7 +554,7 @@ export function ExportAudioModal({
               ) : (
                 <>
                   <Download className="h-4 w-4" />
-                  <span>Save As / Download</span>
+                  <span>Export &amp; Download</span>
                 </>
               )}
             </button>

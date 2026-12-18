@@ -34,6 +34,7 @@ describe('ExportAudioModal', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
   });
 
   it('stays hidden when closed and exposes default MP3 settings when opened', () => {
@@ -82,7 +83,7 @@ describe('ExportAudioModal', () => {
     });
     fireEvent.click(screen.getByRole('checkbox', { name: /Save to My Library/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: /Save As \/ Download/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Export & Download/i }));
 
     await waitFor(() => {
       expect(exportSpy).toHaveBeenCalledWith(
@@ -91,6 +92,7 @@ describe('ExportAudioModal', () => {
           sampleRate: 48000,
           fileName: 'Custom Mix [Nightcore].wav',
           saveToDisk: true,
+          saveMode: 'download',
           saveToLibrary: false,
           projectId: 'proj-123',
         }),
@@ -103,7 +105,52 @@ describe('ExportAudioModal', () => {
     expect(useUiStore.getState().toasts.some((t) => t.variant === 'success')).toBe(true);
   });
 
-  it('submits selected MP3 bitrate when exporting MP3', async () => {
+  it('submits selected MP3 bitrate when exporting MP3 and hides Save As... when showSaveFilePicker is absent', async () => {
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
+    const exportSpy = vi
+      .spyOn(audioExporter, 'exportAudioProject')
+      .mockResolvedValue({
+        blob: new Blob(['mp3'], { type: 'audio/mpeg' }),
+        sizeBytes: 4096,
+        savedToLibrary: true,
+        saveOutcome: 'download',
+      });
+
+    act(() => {
+      useUiStore.getState().setExportModalOpen(true);
+    });
+    render(<ExportAudioModal />);
+
+    expect(screen.queryByRole('button', { name: /Save As\.\.\./i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /320 kbps/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Export & Download/i }));
+
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          format: 'mp3',
+          bitrateKbps: 320,
+          sampleRate: 44100,
+          saveMode: 'download',
+          saveToLibrary: true,
+        }),
+      );
+    });
+  });
+
+  it('shows Save As... when showSaveFilePicker is supported, acquires handle before rendering, and aborts early on cancel', async () => {
+    const fakeHandle = { createWritable: vi.fn() };
+    const pickerSpy = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+      .mockResolvedValueOnce(fakeHandle);
+
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: pickerSpy,
+    });
+
     const exportSpy = vi
       .spyOn(audioExporter, 'exportAudioProject')
       .mockResolvedValue({
@@ -118,18 +165,30 @@ describe('ExportAudioModal', () => {
     });
     render(<ExportAudioModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: /320 kbps/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Save As \/ Download/i }));
+    const saveAsButton = screen.getByRole('button', { name: /Save As\.\.\./i });
+    expect(saveAsButton).toBeInTheDocument();
 
+    // First click cancels the picker -> must abort BEFORE rendering/exporting.
+    fireEvent.click(saveAsButton);
+    await waitFor(() => {
+      expect(pickerSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(exportSpy).not.toHaveBeenCalled();
+    expect(useUiStore.getState().isExportModalOpen).toBe(true);
+
+    // Second click picks a handle -> passes fileHandle and saveMode: 'picker'.
+    fireEvent.click(saveAsButton);
     await waitFor(() => {
       expect(exportSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          format: 'mp3',
-          bitrateKbps: 320,
-          sampleRate: 44100,
+          saveMode: 'picker',
+          fileHandle: fakeHandle,
           saveToLibrary: true,
         }),
       );
+    });
+    await waitFor(() => {
+      expect(useUiStore.getState().isExportModalOpen).toBe(false);
     });
   });
 });

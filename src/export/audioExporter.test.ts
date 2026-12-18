@@ -30,14 +30,14 @@ describe('exportAudioProject', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders WAV audio, triggers saveBlobToDisk, and persists to My Library', async () => {
+  it('renders WAV audio, saves to My Library, and triggers downloadBlob by default', async () => {
     const rendered = createMockAudioBuffer(48000, 2400);
     const renderSpy = vi
       .spyOn(offlineRenderer, 'renderTransformedAudio')
       .mockResolvedValue(rendered);
-    const saveDiskSpy = vi
-      .spyOn(fileSaveAdapter, 'saveBlobToDisk')
-      .mockResolvedValue('download');
+    const downloadSpy = vi
+      .spyOn(fileSaveAdapter, 'downloadBlob')
+      .mockImplementation(() => {});
     const saveLibSpy = vi.fn().mockResolvedValue({ id: 'lib-1' });
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
@@ -58,7 +58,8 @@ describe('exportAudioProject', () => {
     expect(result.blob.type).toBe('audio/wav');
     expect(result.sizeBytes).toBe(44 + 2400 * 4);
     expect(result.savedToLibrary).toBe(true);
-    expect(saveDiskSpy).toHaveBeenCalledWith(
+    expect(result.saveOutcome).toBe('download');
+    expect(downloadSpy).toHaveBeenCalledWith(
       result.blob,
       'My Track [Nightcore].wav',
       'audio/wav',
@@ -75,16 +76,22 @@ describe('exportAudioProject', () => {
     );
   });
 
-  it('skips My Library when saveToLibrary is false and skips library on cancelled picker', async () => {
+  it('supports pre-picked fileHandle in picker mode, skips library when false, and still persists to My Library even if picker cancels', async () => {
     const rendered = createMockAudioBuffer(44100, 4410);
     vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
-    const saveLibSpy = vi.fn();
+    const saveLibSpy = vi.fn().mockResolvedValue({ id: 'lib-2' });
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
       saveLibraryItem: saveLibSpy,
     });
 
-    vi.spyOn(fileSaveAdapter, 'saveBlobToDisk').mockResolvedValue('picker');
+    const fakeHandle = {
+      createWritable: vi.fn(),
+    } as unknown as fileSaveAdapter.FileSystemFileHandleLike;
+    const writeHandleSpy = vi
+      .spyOn(fileSaveAdapter, 'writeBlobToFileHandle')
+      .mockResolvedValue(undefined);
+
     const mp3Res = await exportAudioProject({
       buffer: rendered,
       params: { ...DEFAULT_EDITOR_PARAMS, activePresetId: null },
@@ -92,10 +99,14 @@ describe('exportAudioProject', () => {
       sampleRate: 44100,
       bitrateKbps: 320,
       fileName: 'Song [Nightcore].mp3',
+      saveMode: 'picker',
+      fileHandle: fakeHandle,
       saveToLibrary: false,
     });
     expect(mp3Res.blob.type).toBe('audio/mpeg');
+    expect(mp3Res.saveOutcome).toBe('picker');
     expect(mp3Res.savedToLibrary).toBe(false);
+    expect(writeHandleSpy).toHaveBeenCalledWith(fakeHandle, mp3Res.blob);
     expect(saveLibSpy).not.toHaveBeenCalled();
 
     vi.spyOn(fileSaveAdapter, 'saveBlobToDisk').mockResolvedValue('cancelled');
@@ -105,17 +116,20 @@ describe('exportAudioProject', () => {
       format: 'wav',
       sampleRate: 44100,
       fileName: 'Song [Nightcore].wav',
+      saveMode: 'picker',
       saveToLibrary: true,
     });
     expect(cancelledRes.saveOutcome).toBe('cancelled');
-    expect(cancelledRes.savedToLibrary).toBe(false);
-    expect(saveLibSpy).not.toHaveBeenCalled();
+    expect(cancelledRes.savedToLibrary).toBe(true);
+    expect(saveLibSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('handles StorageQuotaError gracefully after disk save succeeds', async () => {
+  it('handles StorageQuotaError gracefully and still triggers disk download', async () => {
     const rendered = createMockAudioBuffer(44100, 1000);
     vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
-    vi.spyOn(fileSaveAdapter, 'saveBlobToDisk').mockResolvedValue('download');
+    const downloadSpy = vi
+      .spyOn(fileSaveAdapter, 'downloadBlob')
+      .mockImplementation(() => {});
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
       saveLibraryItem: vi.fn().mockRejectedValue(new StorageQuotaError('Quota exceeded')),
@@ -132,6 +146,8 @@ describe('exportAudioProject', () => {
 
     expect(result.savedToLibrary).toBe(false);
     expect(result.libraryWarning).toContain('Quota exceeded');
+    expect(result.saveOutcome).toBe('download');
+    expect(downloadSpy).toHaveBeenCalledWith(result.blob, 'QuotaTest.wav', 'audio/wav');
     expect(result.sizeBytes).toBe(44 + 1000 * 4);
   });
 });

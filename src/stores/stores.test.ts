@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS, getPresetById } from '../audio/presets';
+import * as demoTrackGeneratorModule from '../audio/demoTrackGenerator';
 import * as hybridAudioEngineModule from '../audio/hybridAudioEngine';
 import { db } from '../storage/db';
 import { saveCustomPreset, saveLibraryItem, saveProject } from '../storage/studioStorage';
@@ -297,6 +298,72 @@ describe('Zustand Studio Stores', () => {
       callbacks.onEnded?.();
       expect(useAudioStore.getState().isPlaying).toBe(false);
       expect(useAudioStore.getState().currentTime).toBe(4);
+    });
+
+    it('cancels stale loadAudioFile when superseded by loadDemoTrack and settles pending BPM worker cleanly', async () => {
+      let resolveWorkerBpm: (() => void) | null = null;
+      const terminateSpy = vi.fn();
+      class HangingThenRespondingWorker {
+        onmessage: ((event: MessageEvent<{ bpm: number | null }>) => void) | null = null;
+        onerror: (() => void) | null = null;
+        postMessage = vi.fn(() => {
+          resolveWorkerBpm = () => {
+            this.onmessage?.({ data: { bpm: 140 } } as MessageEvent<{ bpm: number | null }>);
+          };
+        });
+        terminate = terminateSpy;
+      }
+      vi.stubGlobal('Worker', HangingThenRespondingWorker);
+
+      const slowBuffer = createMockAudioBuffer(6, 44100);
+      const demoBuffer = createMockAudioBuffer(4, 44100);
+
+      let resolveSlowDecode!: (buf: AudioBuffer) => void;
+      const slowDecodePromise = new Promise<AudioBuffer>((resolve) => {
+        resolveSlowDecode = resolve;
+      });
+
+      const mockEngine = {
+        decodeAudioData: vi.fn().mockReturnValueOnce(slowDecodePromise),
+        loadBuffer: vi.fn(),
+        setOnEnded: vi.fn(),
+        setLoop: vi.fn(),
+        seek: vi.fn(),
+        pause: vi.fn(),
+        play: vi.fn(),
+        updateParams: vi.fn(),
+        setABMode: vi.fn(),
+        getIsPlaying: vi.fn().mockReturnValue(false),
+        getSourceTimeSeconds: vi.fn().mockReturnValue(0),
+      } as unknown as hybridAudioEngineModule.HybridAudioEngine;
+      vi.spyOn(hybridAudioEngineModule, 'getAudioEngine').mockReturnValue(mockEngine);
+      vi.spyOn(demoTrackGeneratorModule, 'generateDemoTrackBuffer').mockResolvedValue(demoBuffer);
+
+      // Start slow file decode, then immediately supersede with loadDemoTrack.
+      const slowFile = new File([new Uint8Array([1, 2, 3])], 'slow-track.mp3', {
+        type: 'audio/mpeg',
+      });
+      const slowLoadPromise = useAudioStore.getState().loadAudioFile(slowFile);
+      const demoLoadPromise = useAudioStore.getState().loadDemoTrack();
+
+      // Wait until demoBuffer has been applied and its BPM worker has started.
+      await vi.waitFor(() => {
+        expect(useAudioStore.getState().buffer).toBe(demoBuffer);
+        expect(resolveWorkerBpm).not.toBeNull();
+      });
+
+      // Now finish the stale slow decode — it must NOT overwrite demoBuffer.
+      resolveSlowDecode(slowBuffer);
+      await slowLoadPromise;
+      expect(useAudioStore.getState().buffer).toBe(demoBuffer);
+      expect(useAudioStore.getState().fileName).toBe('Nightcore Demo (128 BPM)');
+      expect(mockEngine.loadBuffer).toHaveBeenCalledTimes(1);
+
+      // Supersede active BPM worker with reset() — pending demoLoadPromise must resolve instead of hanging.
+      useAudioStore.getState().reset();
+      await expect(demoLoadPromise).resolves.toBeUndefined();
+      expect(terminateSpy).toHaveBeenCalled();
+      expect(useAudioStore.getState().buffer).toBeNull();
     });
   });
 

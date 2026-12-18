@@ -79,6 +79,7 @@ export function EditorView() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
+        useUiStore.getState().isExportModalOpen ||
         event.defaultPrevented ||
         event.repeat ||
         event.ctrlKey ||
@@ -205,7 +206,9 @@ export function EditorView() {
       />
 
       {/* Load Track CTA Banner when no audio buffer is loaded */}
-      {!buffer && (
+      {buffer ? (
+        <h1 className="sr-only">Nightcore Editor</h1>
+      ) : (
         <section
           className={`flex flex-col items-center justify-between gap-4 rounded-2xl border-2 border-dashed p-5 transition sm:flex-row ${
             isDragging

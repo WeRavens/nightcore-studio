@@ -138,7 +138,7 @@ describe('Studio Shell & Non-Editor Views', () => {
       expect(screen.getByText(/50\.0 MB/i)).toBeInTheDocument();
 
       const sidebarAside = screen.getByLabelText('Studio sidebar');
-      expect(sidebarAside).toHaveClass('lg:sticky', 'lg:top-0', 'lg:h-screen');
+      expect(sidebarAside).toHaveClass('lg:sticky', 'lg:top-0', 'lg:h-screen', 'invisible', 'lg:visible');
     });
 
     it('TopHeader renders editable project name, BPM badge, A/B Comparison toggle, Save, and Export buttons', async () => {

@@ -1,5 +1,11 @@
 import { renderTransformedAudio } from '../audio/offlineRenderer';
-import { saveBlobToDisk } from '../storage/fileSaveAdapter';
+import {
+  downloadBlob,
+  saveBlobToDisk,
+  writeBlobToFileHandle,
+  type FileSaveMode,
+  type FileSystemFileHandleLike,
+} from '../storage/fileSaveAdapter';
 import { StorageQuotaError } from '../storage/studioStorage';
 import { useLibraryStore } from '../stores/libraryStore';
 import type {
@@ -21,6 +27,8 @@ export interface AudioExportOptions {
   bitrateKbps?: Mp3BitrateOption;
   fileName: string;
   saveToDisk?: boolean;
+  saveMode?: FileSaveMode;
+  fileHandle?: FileSystemFileHandleLike;
   saveToLibrary?: boolean;
   projectId?: string | null;
   libraryTitle?: string;
@@ -82,6 +90,8 @@ export async function exportAudioProject(
     bitrateKbps = 192,
     fileName,
     saveToDisk = true,
+    saveMode = 'download',
+    fileHandle,
     saveToLibrary = true,
     projectId = null,
     libraryTitle,
@@ -110,20 +120,6 @@ export async function exportAudioProject(
 
   const resolvedFileName = ensureExportExtension(fileName, format);
   const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
-
-  let saveOutcome: 'picker' | 'download' | 'cancelled' | undefined;
-  if (saveToDisk) {
-    saveOutcome = await saveBlobToDisk(blob, resolvedFileName, mimeType);
-    if (saveOutcome === 'cancelled') {
-      onProgress?.(1, 'saving');
-      return {
-        blob,
-        sizeBytes: blob.size,
-        savedToLibrary: false,
-        saveOutcome,
-      };
-    }
-  }
 
   let savedToLibrary = false;
   let libraryWarning: string | undefined;
@@ -154,6 +150,21 @@ export async function exportAudioProject(
       } else {
         throw err;
       }
+    }
+  }
+
+  let saveOutcome: 'picker' | 'download' | 'cancelled' | undefined;
+  if (saveToDisk) {
+    if (fileHandle) {
+      await writeBlobToFileHandle(fileHandle, blob);
+      saveOutcome = 'picker';
+    } else if (saveMode === 'picker') {
+      saveOutcome = await saveBlobToDisk(blob, resolvedFileName, mimeType, {
+        saveMode: 'picker',
+      });
+    } else {
+      downloadBlob(blob, resolvedFileName, mimeType);
+      saveOutcome = 'download';
     }
   }
 

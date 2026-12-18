@@ -37,6 +37,7 @@ export interface AudioState {
 
 let loadGeneration = 0;
 let activeBpmWorker: Worker | null = null;
+let resolveActiveBpmWorker: ((bpm: number | null) => void) | null = null;
 let rafHandle: number | null = null;
 
 function stopTimePolling(): void {
@@ -50,9 +51,14 @@ function stopTimePolling(): void {
 }
 
 function terminateActiveBpmWorker(): void {
-  if (activeBpmWorker) {
-    activeBpmWorker.terminate();
-    activeBpmWorker = null;
+  const settle = resolveActiveBpmWorker;
+  const worker = activeBpmWorker;
+  resolveActiveBpmWorker = null;
+  activeBpmWorker = null;
+  if (settle) {
+    settle(null);
+  } else if (worker) {
+    worker.terminate();
   }
 }
 
@@ -118,6 +124,8 @@ async function detectBpmWithWorkerOrFallback(
     return detectBpmFromPcm(monoSamples, sampleRate);
   }
 
+  terminateActiveBpmWorker();
+
   return new Promise<number | null>((resolve) => {
     let worker: Worker;
     try {
@@ -129,21 +137,41 @@ async function detectBpmWithWorkerOrFallback(
       return;
     }
 
-    activeBpmWorker = worker;
-    const cleanup = () => {
+    let settled = false;
+    const settle = (bpm: number | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       if (activeBpmWorker === worker) {
         activeBpmWorker = null;
+        resolveActiveBpmWorker = null;
       }
+      worker.onmessage = null;
+      worker.onerror = null;
       worker.terminate();
+      resolve(bpm);
     };
 
+    activeBpmWorker = worker;
+    resolveActiveBpmWorker = settle;
+
     worker.onmessage = (event: MessageEvent<BpmWorkerResponse>) => {
-      cleanup();
-      resolve(event.data?.bpm ?? null);
+      settle(event.data?.bpm ?? null);
     };
 
     worker.onerror = () => {
-      cleanup();
+      if (activeBpmWorker === worker) {
+        activeBpmWorker = null;
+        resolveActiveBpmWorker = null;
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
       resolve(detectBpmFromPcm(monoSamples, sampleRate));
     };
 
@@ -177,8 +205,12 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     audioBlob: Blob | null,
     fileName: string,
     knownBpm: number | null = null,
+    expectedGeneration?: number,
   ) => {
-    const gen = ++loadGeneration;
+    const gen = expectedGeneration ?? ++loadGeneration;
+    if (gen !== loadGeneration) {
+      return;
+    }
     terminateActiveBpmWorker();
     stopTimePolling();
 
@@ -247,22 +279,37 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     peaks: new Float32Array(0),
 
     loadAudioFile: async (file, explicitName) => {
+      const gen = ++loadGeneration;
+      terminateActiveBpmWorker();
       const resolvedName =
         explicitName ??
         ('name' in file && typeof file.name === 'string' && file.name
           ? file.name
           : 'Untitled Track');
       const arrayBuffer = await readBlobAsArrayBuffer(file);
+      if (gen !== loadGeneration) {
+        return;
+      }
       const buffer = await getAudioEngine().decodeAudioData(arrayBuffer);
-      await applyDecodedBuffer(buffer, file, resolvedName);
+      if (gen !== loadGeneration) {
+        return;
+      }
+      await applyDecodedBuffer(buffer, file, resolvedName, null, gen);
     },
 
     loadDemoTrack: async () => {
+      const gen = ++loadGeneration;
+      terminateActiveBpmWorker();
       const buffer = await generateDemoTrackBuffer();
-      await applyDecodedBuffer(buffer, null, 'Nightcore Demo (128 BPM)');
+      if (gen !== loadGeneration) {
+        return;
+      }
+      await applyDecodedBuffer(buffer, null, 'Nightcore Demo (128 BPM)', null, gen);
     },
 
     loadProjectAudio: async (audioBlob, fileName, fallbackDuration, fallbackBpm) => {
+      const gen = ++loadGeneration;
+      terminateActiveBpmWorker();
       if (!hasAudioContext()) {
         stopTimePolling();
         set({
@@ -280,8 +327,14 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       }
 
       const arrayBuffer = await readBlobAsArrayBuffer(audioBlob);
+      if (gen !== loadGeneration) {
+        return;
+      }
       const buffer = await getAudioEngine().decodeAudioData(arrayBuffer);
-      await applyDecodedBuffer(buffer, audioBlob, fileName, fallbackBpm);
+      if (gen !== loadGeneration) {
+        return;
+      }
+      await applyDecodedBuffer(buffer, audioBlob, fileName, fallbackBpm, gen);
     },
 
     togglePlay: async () => {

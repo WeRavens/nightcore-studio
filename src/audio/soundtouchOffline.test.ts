@@ -22,13 +22,22 @@ describe('processWithSoundTouchOffline', () => {
     expect(left.length).toBeLessThan(expectedLen * 1.1);
 
     let maxAbs = 0;
+    let nanCount = 0;
+    let maxChannelDiff = 0;
     for (let i = 0; i < left.length; i++) {
-      expect(Number.isNaN(left[i])).toBe(false);
-      expect(Number.isNaN(right[i])).toBe(false);
-      expect(left[i]).toBeCloseTo(right[i], 5);
-      const abs = Math.abs(left[i]);
+      const l = left[i];
+      const r = right[i];
+      if (!Number.isFinite(l) || !Number.isFinite(r)) {
+        nanCount++;
+        continue;
+      }
+      const abs = Math.abs(l);
       if (abs > maxAbs) maxAbs = abs;
+      const diff = Math.abs(l - r);
+      if (diff > maxChannelDiff) maxChannelDiff = diff;
     }
+    expect(nanCount).toBe(0);
+    expect(maxChannelDiff).toBeLessThan(5e-6);
     expect(maxAbs).toBeGreaterThan(0.1);
   });
 
@@ -48,9 +57,21 @@ describe('processWithSoundTouchOffline', () => {
     expect(leftOut.length).toBeGreaterThan(expectedLen * 0.9);
     expect(leftOut.length).toBeLessThan(expectedLen * 1.1);
 
+    let nanCount = 0;
+    let maxAbsDiff = 0;
     for (let i = 0; i < leftOut.length; i++) {
-      expect(Number.isFinite(leftOut[i])).toBe(true);
-      expect(Number.isFinite(rightOut[i])).toBe(true);
+      const l = leftOut[i];
+      const r = rightOut[i];
+      if (!Number.isFinite(l) || !Number.isFinite(r)) {
+        nanCount++;
+        continue;
+      }
+      const absL = Math.abs(l);
+      const absR = Math.abs(r);
+      if (absL > maxAbsDiff) maxAbsDiff = absL;
+      if (absR > maxAbsDiff) maxAbsDiff = absR;
     }
+    expect(nanCount).toBe(0);
+    expect(maxAbsDiff).toBeGreaterThan(0.05);
   });
 });

@@ -16,7 +16,7 @@ import {
   VideoExportCancelledError,
   type VideoExportStage,
 } from '../export/videoExporter';
-import { saveBlobToDisk } from '../storage/fileSaveAdapter';
+import { downloadBlob } from '../storage/fileSaveAdapter';
 import { StorageQuotaError } from '../storage/studioStorage';
 import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
@@ -191,17 +191,6 @@ export function VideoMakerView() {
       const mimeType =
         result.format === 'mp4' ? 'video/mp4' : 'video/webm';
 
-      const saveOutcome = await saveBlobToDisk(
-        result.blob,
-        suggestedName,
-        mimeType,
-      );
-
-      if (saveOutcome === 'cancelled') {
-        addToast('Video download cancelled.', 'info');
-        return;
-      }
-
       let savedToLibrary = false;
       let quotaWarning: string | null = null;
 
@@ -232,6 +221,8 @@ export function VideoMakerView() {
           }
         }
       }
+
+      downloadBlob(result.blob, suggestedName, mimeType);
 
       if (quotaWarning) {
         addToast(

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveBlobToDisk } from './fileSaveAdapter';
+import {
+  downloadBlob,
+  isSaveFilePickerSupported,
+  pickSaveFileHandle,
+  saveBlobToDisk,
+  writeBlobToFileHandle,
+} from './fileSaveAdapter';
 
 describe('fileSaveAdapter', () => {
   afterEach(() => {
@@ -139,5 +145,71 @@ describe('fileSaveAdapter', () => {
     expect(picker).toHaveBeenCalledWith({
       suggestedName: 'output.bin',
     });
+  });
+
+  it('downloadBlob and saveMode="download" trigger anchor download directly without invoking showSaveFilePicker', async () => {
+    const picker = vi.fn();
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: picker,
+    });
+
+    const createObjectURL = vi.fn().mockReturnValue('blob:direct-url');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    const blob = new Blob(['direct-mp3'], { type: 'audio/mpeg' });
+    downloadBlob(blob, 'direct.mp3');
+    expect(picker).not.toHaveBeenCalled();
+    expect(createObjectURL).toHaveBeenCalledWith(blob);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    const diskRes = await saveBlobToDisk(blob, 'direct2.mp3', 'audio/mpeg', {
+      saveMode: 'download',
+    });
+    expect(diskRes).toBe('download');
+    expect(picker).not.toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports pickSaveFileHandle and writeBlobToFileHandle cleanly', async () => {
+    expect(isSaveFilePickerSupported()).toBe(false);
+
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const fakeHandle = {
+      createWritable: vi.fn().mockResolvedValue({ write, close, abort }),
+    };
+
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(fakeHandle),
+    });
+    expect(isSaveFilePickerSupported()).toBe(true);
+
+    const handle = await pickSaveFileHandle('mix.wav', 'audio/wav');
+    expect(handle).toBe(fakeHandle);
+
+    const blob = new Blob(['wav-bytes'], { type: 'audio/wav' });
+    await writeBlobToFileHandle(handle!, blob);
+    expect(write).toHaveBeenCalledWith(blob);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError')),
+    });
+    expect(await pickSaveFileHandle('mix.wav', 'audio/wav')).toBeNull();
   });
 });

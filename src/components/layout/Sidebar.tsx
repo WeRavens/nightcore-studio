@@ -79,7 +79,9 @@ export function Sidebar({
       <aside
         aria-label="Studio sidebar"
         className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-[rgba(56,189,248,0.14)] bg-[#0B1222] text-[#F1F5F9] transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
-          isMobileOpen ? 'translate-x-0 shadow-[0_0_40px_rgba(5,8,17,0.85)]' : '-translate-x-full'
+          isMobileOpen
+            ? 'visible translate-x-0 shadow-[0_0_40px_rgba(5,8,17,0.85)]'
+            : 'invisible -translate-x-full lg:visible'
         } ${className}`}
       >
         {/* Brand Header */}
