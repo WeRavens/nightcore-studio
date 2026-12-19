@@ -182,5 +182,54 @@ describe('workspaceBackup', () => {
 
     const fakeOversized = { size: MAX_BACKUP_ZIP_BYTES + 1 } as Blob;
     await expect(importWorkspaceBackupBlob(fakeOversized)).rejects.toThrow(/safety limit/i);
+
+    const drivePath = zipSync({
+      'C:/evil.txt': strToU8('bad'),
+      'manifest.json': strToU8(
+        JSON.stringify({ schemaVersion: WORKSPACE_BACKUP_SCHEMA_VERSION, projects: [], customPresets: [] }),
+      ),
+    });
+    await expect(importWorkspaceBackupBlob(new Blob([new Uint8Array(drivePath)]))).rejects.toThrow(
+      /unsafe file path/i,
+    );
+
+    const emptyAudio = zipSync({
+      'blobs/empty-id': new Uint8Array(0),
+      'manifest.json': strToU8(
+        JSON.stringify({
+          schemaVersion: WORKSPACE_BACKUP_SCHEMA_VERSION,
+          projects: [{ id: 'p1', name: 'EmptyAudio', audioBlobId: 'empty-id' }],
+          customPresets: [],
+        }),
+      ),
+    });
+    await expect(importWorkspaceBackupBlob(new Blob([new Uint8Array(emptyAudio)]))).rejects.toThrow(
+      /missing audio data/i,
+    );
+
+    const htmlMimeZip = zipSync({
+      'blobs/a1': new Uint8Array([1, 2, 3]),
+      'manifest.json': strToU8(
+        JSON.stringify({
+          schemaVersion: WORKSPACE_BACKUP_SCHEMA_VERSION,
+          projects: [
+            {
+              id: 'p1',
+              name: 'SafeMime',
+              audioBlobId: 'a1',
+              params: { speed: null },
+            },
+          ],
+          customPresets: [],
+          blobMimeTypes: { a1: 'text/html' },
+        }),
+      ),
+    });
+    await importWorkspaceBackupBlob(new Blob([new Uint8Array(htmlMimeZip)]));
+    const restoredProjects = await db.projects.toArray();
+    expect(restoredProjects).toHaveLength(1);
+    expect(restoredProjects[0].params.speed).toBe(DEFAULT_EDITOR_PARAMS.speed);
+    const restoredBlob = await db.mediaBlobs.get(restoredProjects[0].audioBlobId);
+    expect(restoredBlob?.mimeType).toBe('application/octet-stream');
   });
 });

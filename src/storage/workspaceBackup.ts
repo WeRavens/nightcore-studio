@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { DEFAULT_EDITOR_PARAMS } from '../audio/presets';
 import { db } from './db';
+import { StorageQuotaError } from './studioStorage';
 import type {
   CustomPresetRecord,
   EditorParams,
@@ -67,11 +68,49 @@ async function readBlobAsArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
 }
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
-  const num = typeof value === 'number' ? value : Number(value);
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
   if (!Number.isFinite(num)) {
     return fallback;
   }
   return Math.min(max, Math.max(min, num));
+}
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+function sanitizeRestoredMimeType(rawMime: unknown): string {
+  if (typeof rawMime !== 'string') {
+    return 'application/octet-stream';
+  }
+  const essence = rawMime.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (essence.startsWith('audio/') && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(essence)) {
+    return essence;
+  }
+  if (ALLOWED_IMAGE_MIME_TYPES.has(essence)) {
+    return essence;
+  }
+  return 'application/octet-stream';
+}
+
+function isQuotaExceededError(err: unknown, visited = new Set<unknown>()): boolean {
+  if (!err || typeof err !== 'object' || visited.has(err)) {
+    return false;
+  }
+  visited.add(err);
+  const candidate = err as { name?: string; code?: number; inner?: unknown; cause?: unknown };
+  if (candidate.name === 'QuotaExceededError' || candidate.code === 22) {
+    return true;
+  }
+  return isQuotaExceededError(candidate.inner, visited) || isQuotaExceededError(candidate.cause, visited);
 }
 
 function sanitizeEditorParams(raw: Partial<EditorParams> | undefined): EditorParams {
@@ -144,10 +183,16 @@ function sanitizeBlobKey(blobId: string): string {
 }
 
 function isUnsafeZipPath(entryPath: string): boolean {
-  if (!entryPath || entryPath.startsWith('/') || entryPath.startsWith('\\')) {
+  if (!entryPath || /[\u0000-\u001f]/.test(entryPath)) {
     return true;
   }
-  const normalized = entryPath.replace(/\\/g, '/');
+  if (entryPath.startsWith('/') || entryPath.startsWith('\\') || /^[a-zA-Z]:/.test(entryPath)) {
+    return true;
+  }
+  const normalized = entryPath.replace(/\\/g, '/').replace(/\/$/, '');
+  if (!normalized) {
+    return true;
+  }
   return normalized.split('/').some((segment) => segment === '..' || segment === '');
 }
 
@@ -250,24 +295,46 @@ export async function importWorkspaceBackupBlob(blob: Blob): Promise<WorkspaceRe
 
   const rawBytes = new Uint8Array(await readBlobAsArrayBuffer(blob));
   let entries: Record<string, Uint8Array>;
+  let entryCount = 0;
+  let declaredBytes = 0;
+  let unsafeError: string | null = null;
   try {
-    entries = unzipSync(rawBytes);
+    entries = unzipSync(rawBytes, {
+      filter(file) {
+        entryCount++;
+        if (entryCount > MAX_BACKUP_ENTRIES) {
+          unsafeError = `Backup archive contains too many entries (max ${MAX_BACKUP_ENTRIES}).`;
+          return false;
+        }
+        if (isUnsafeZipPath(file.name)) {
+          unsafeError = `Unsafe file path detected in backup archive: "${file.name}".`;
+          return false;
+        }
+        declaredBytes += file.originalSize || 0;
+        if (declaredBytes > MAX_BACKUP_ZIP_BYTES) {
+          unsafeError = 'Backup archive extracted size exceeds the 250 MB safety limit.';
+          return false;
+        }
+        return !file.name.endsWith('/');
+      },
+    });
   } catch {
     throw new Error('Invalid or corrupted backup ZIP file.');
   }
 
-  const entryPaths = Object.keys(entries);
-  if (entryPaths.length > MAX_BACKUP_ENTRIES) {
-    throw new Error(`Backup archive contains too many entries (max ${MAX_BACKUP_ENTRIES}).`);
+  if (unsafeError) {
+    throw new Error(unsafeError);
   }
 
-  for (const path of entryPaths) {
-    if (isUnsafeZipPath(path)) {
-      throw new Error(`Unsafe file path detected in backup archive: "${path}".`);
+  let actualBytes = 0;
+  for (const key of Object.keys(entries)) {
+    actualBytes += entries[key].byteLength;
+    if (actualBytes > MAX_BACKUP_ZIP_BYTES) {
+      throw new Error('Backup archive extracted size exceeds the 250 MB safety limit.');
     }
   }
 
-  const manifestBytes = entries['manifest.json'];
+  const manifestBytes = Object.hasOwn(entries, 'manifest.json') ? entries['manifest.json'] : undefined;
   if (!manifestBytes) {
     throw new Error('Backup archive is missing manifest.json.');
   }
@@ -302,15 +369,17 @@ export async function importWorkspaceBackupBlob(blob: Blob): Promise<WorkspaceRe
     if (!proj || typeof proj !== 'object' || typeof proj.audioBlobId !== 'string' || !proj.audioBlobId) {
       throw new Error('Backup contains a project with a missing audioBlobId.');
     }
-    const audioEntry = entries[`blobs/${sanitizeBlobKey(proj.audioBlobId)}`];
-    if (!audioEntry) {
+    const audioKey = `blobs/${sanitizeBlobKey(proj.audioBlobId)}`;
+    const audioEntry = Object.hasOwn(entries, audioKey) ? entries[audioKey] : undefined;
+    if (!audioEntry || audioEntry.byteLength === 0) {
       throw new Error(`Backup is missing audio data for project "${proj.name ?? 'Untitled'}".`);
     }
     requiredBlobIds.add(proj.audioBlobId);
 
     if (typeof proj.artworkBlobId === 'string' && proj.artworkBlobId) {
-      const artEntry = entries[`blobs/${sanitizeBlobKey(proj.artworkBlobId)}`];
-      if (!artEntry) {
+      const artKey = `blobs/${sanitizeBlobKey(proj.artworkBlobId)}`;
+      const artEntry = Object.hasOwn(entries, artKey) ? entries[artKey] : undefined;
+      if (!artEntry || artEntry.byteLength === 0) {
         throw new Error(`Backup is missing artwork data for project "${proj.name ?? 'Untitled'}".`);
       }
       requiredBlobIds.add(proj.artworkBlobId);
@@ -318,89 +387,97 @@ export async function importWorkspaceBackupBlob(blob: Blob): Promise<WorkspaceRe
   }
 
   const now = Date.now();
-  return db.transaction('rw', [db.projects, db.customPresets, db.mediaBlobs], async () => {
-    const [existingProjects, existingPresets] = await Promise.all([
-      db.projects.toArray(),
-      db.customPresets.toArray(),
-    ]);
+  try {
+    return await db.transaction('rw', [db.projects, db.customPresets, db.mediaBlobs], async () => {
+      const [existingProjects, existingPresets] = await Promise.all([
+        db.projects.toArray(),
+        db.customPresets.toArray(),
+      ]);
 
-    const usedProjectNames = new Set(existingProjects.map((p) => p.name.toLowerCase()));
-    const usedPresetNames = new Set(existingPresets.map((p) => p.name.toLowerCase()));
+      const usedProjectNames = new Set(existingProjects.map((p) => p.name.toLowerCase()));
+      const usedPresetNames = new Set(existingPresets.map((p) => p.name.toLowerCase()));
 
-    const remappedBlobIds = new Map<string, string>();
-    for (const oldBlobId of requiredBlobIds) {
-      const newBlobId = crypto.randomUUID();
-      remappedBlobIds.set(oldBlobId, newBlobId);
-      const entryBytes = entries[`blobs/${sanitizeBlobKey(oldBlobId)}`];
-      const mimeType =
-        typeof mimeMap[oldBlobId] === 'string' && mimeMap[oldBlobId]
-          ? mimeMap[oldBlobId]
-          : 'application/octet-stream';
-      const copiedBytes = new Uint8Array(entryBytes.byteLength);
-      copiedBytes.set(entryBytes);
-      const blobRecord: MediaBlobRecord = {
-        id: newBlobId,
-        mimeType,
-        blob: new Blob([copiedBytes], { type: mimeType }),
-        createdAt: now,
-      };
-      await db.mediaBlobs.put(blobRecord);
-    }
-
-    let projectsRestored = 0;
-    for (const proj of manifest.projects!) {
-      const newAudioBlobId = remappedBlobIds.get(proj.audioBlobId)!;
-      const newArtworkBlobId =
-        typeof proj.artworkBlobId === 'string' && proj.artworkBlobId
-          ? (remappedBlobIds.get(proj.artworkBlobId) ?? null)
-          : null;
-
-      const projectRecord: ProjectRecord = {
-        id: crypto.randomUUID(),
-        name: deduplicateName(typeof proj.name === 'string' ? proj.name : 'Untitled Project', usedProjectNames),
-        sourceFileName:
-          typeof proj.sourceFileName === 'string' && proj.sourceFileName.trim()
-            ? proj.sourceFileName
-            : 'restored-track.wav',
-        audioBlobId: newAudioBlobId,
-        artworkBlobId: newArtworkBlobId,
-        duration: clamp(proj.duration, 0, 60 * 60 * 12, 0),
-        originalBpm:
-          typeof proj.originalBpm === 'number' && Number.isFinite(proj.originalBpm)
-            ? proj.originalBpm
-            : null,
-        params: sanitizeEditorParams(proj.params),
-        visualizerConfig: sanitizeVisualizerConfig(proj.visualizerConfig),
-        videoConfig: sanitizeVideoConfig(proj.videoConfig),
-        createdAt: typeof proj.createdAt === 'number' && Number.isFinite(proj.createdAt) ? proj.createdAt : now,
-        updatedAt: typeof proj.updatedAt === 'number' && Number.isFinite(proj.updatedAt) ? proj.updatedAt : now,
-      };
-      await db.projects.put(projectRecord);
-      projectsRestored++;
-    }
-
-    let presetsRestored = 0;
-    for (const preset of manifest.customPresets!) {
-      if (!preset || typeof preset !== 'object') {
-        continue;
+      const remappedBlobIds = new Map<string, string>();
+      for (const oldBlobId of requiredBlobIds) {
+        const newBlobId = crypto.randomUUID();
+        remappedBlobIds.set(oldBlobId, newBlobId);
+        const entryBytes = entries[`blobs/${sanitizeBlobKey(oldBlobId)}`];
+        const rawMime = Object.hasOwn(mimeMap, oldBlobId) ? mimeMap[oldBlobId] : undefined;
+        const mimeType = sanitizeRestoredMimeType(rawMime);
+        const copiedBytes = new Uint8Array(entryBytes.byteLength);
+        copiedBytes.set(entryBytes);
+        const blobRecord: MediaBlobRecord = {
+          id: newBlobId,
+          mimeType,
+          blob: new Blob([copiedBytes], { type: mimeType }),
+          createdAt: now,
+        };
+        await db.mediaBlobs.put(blobRecord);
       }
-      const presetRecord: CustomPresetRecord = {
-        id: crypto.randomUUID(),
-        name: deduplicateName(
-          typeof preset.name === 'string' ? preset.name : 'Restored Preset',
-          usedPresetNames,
-        ),
-        description: typeof preset.description === 'string' ? preset.description : '',
-        params: sanitizeEditorParams(preset.params),
-        createdAt:
-          typeof preset.createdAt === 'number' && Number.isFinite(preset.createdAt)
-            ? preset.createdAt
-            : now,
-      };
-      await db.customPresets.put(presetRecord);
-      presetsRestored++;
-    }
 
-    return { projectsRestored, presetsRestored };
-  });
+      let projectsRestored = 0;
+      for (const proj of manifest.projects!) {
+        const newAudioBlobId = remappedBlobIds.get(proj.audioBlobId)!;
+        const newArtworkBlobId =
+          typeof proj.artworkBlobId === 'string' && proj.artworkBlobId
+            ? (remappedBlobIds.get(proj.artworkBlobId) ?? null)
+            : null;
+
+        const projectRecord: ProjectRecord = {
+          id: crypto.randomUUID(),
+          name: deduplicateName(typeof proj.name === 'string' ? proj.name : 'Untitled Project', usedProjectNames),
+          sourceFileName:
+            typeof proj.sourceFileName === 'string' && proj.sourceFileName.trim()
+              ? proj.sourceFileName
+              : 'restored-track.wav',
+          audioBlobId: newAudioBlobId,
+          artworkBlobId: newArtworkBlobId,
+          duration: clamp(proj.duration, 0, 60 * 60 * 12, 0),
+          originalBpm:
+            typeof proj.originalBpm === 'number' &&
+            Number.isFinite(proj.originalBpm) &&
+            proj.originalBpm >= 20 &&
+            proj.originalBpm <= 400
+              ? proj.originalBpm
+              : null,
+          params: sanitizeEditorParams(proj.params),
+          visualizerConfig: sanitizeVisualizerConfig(proj.visualizerConfig),
+          videoConfig: sanitizeVideoConfig(proj.videoConfig),
+          createdAt: typeof proj.createdAt === 'number' && Number.isFinite(proj.createdAt) ? proj.createdAt : now,
+          updatedAt: typeof proj.updatedAt === 'number' && Number.isFinite(proj.updatedAt) ? proj.updatedAt : now,
+        };
+        await db.projects.put(projectRecord);
+        projectsRestored++;
+      }
+
+      let presetsRestored = 0;
+      for (const preset of manifest.customPresets!) {
+        if (!preset || typeof preset !== 'object') {
+          continue;
+        }
+        const presetRecord: CustomPresetRecord = {
+          id: crypto.randomUUID(),
+          name: deduplicateName(
+            typeof preset.name === 'string' ? preset.name : 'Restored Preset',
+            usedPresetNames,
+          ),
+          description: typeof preset.description === 'string' ? preset.description : '',
+          params: sanitizeEditorParams(preset.params),
+          createdAt:
+            typeof preset.createdAt === 'number' && Number.isFinite(preset.createdAt)
+              ? preset.createdAt
+              : now,
+        };
+        await db.customPresets.put(presetRecord);
+        presetsRestored++;
+      }
+
+      return { projectsRestored, presetsRestored };
+    });
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw new StorageQuotaError(undefined, err);
+    }
+    throw err;
+  }
 }

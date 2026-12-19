@@ -30,7 +30,7 @@ export function KeyboardShortcutsModal() {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !useUiStore.getState().isExportModalOpen) {
         event.preventDefault();
         setShortcutsModalOpen(false);
       }
@@ -45,7 +45,7 @@ export function KeyboardShortcutsModal() {
 
   return (
     <div
-      className="safe-area-modal fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/80 backdrop-blur-sm"
+      className="safe-area-modal fixed inset-0 z-[60] flex items-center justify-center bg-[#050811]/80 backdrop-blur-sm"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           setShortcutsModalOpen(false);

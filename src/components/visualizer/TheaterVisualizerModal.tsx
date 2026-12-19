@@ -139,10 +139,15 @@ export function TheaterVisualizerModal() {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
+      const ui = useUiStore.getState();
+      if (ui.isExportModalOpen || ui.isShortcutsModalOpen) {
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
-      if (isEditableTarget(event.target)) {
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+      if (isEditableTarget(event.target) || isEditableTarget(activeEl)) {
         return;
       }
       if (event.key === 'Escape' || event.key.toLowerCase() === 'f') {
@@ -198,7 +203,7 @@ export function TheaterVisualizerModal() {
       {/* Top HUD */}
       <div
         data-testid="theater-hud-top"
-        className={`safe-area-header pointer-events-auto fixed inset-x-0 top-0 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#050811]/90 via-[#050811]/55 to-transparent px-5 pb-6 transition-opacity duration-300 ${
+        className={`safe-area-header pointer-events-auto fixed inset-x-0 top-0 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#050811]/90 via-[#050811]/55 to-transparent pr-[max(1.25rem,env(safe-area-inset-right))] pb-6 pl-[max(1.25rem,env(safe-area-inset-left))] transition-opacity duration-300 ${
           isHudVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
@@ -253,7 +258,7 @@ export function TheaterVisualizerModal() {
       {/* Bottom HUD */}
       <div
         data-testid="theater-hud-bottom"
-        className={`fixed inset-x-0 bottom-0 flex flex-col gap-3 bg-gradient-to-t from-[#050811]/95 via-[#050811]/65 to-transparent px-5 pt-8 pb-[max(1.25rem,env(safe-area-inset-bottom))] transition-opacity duration-300 sm:flex-row sm:items-center sm:justify-between ${
+        className={`fixed inset-x-0 bottom-0 flex flex-col gap-3 bg-gradient-to-t from-[#050811]/95 via-[#050811]/65 to-transparent pt-8 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] transition-opacity duration-300 sm:flex-row sm:items-center sm:justify-between ${
           isHudVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >

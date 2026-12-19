@@ -149,14 +149,14 @@ export function App() {
           <ExportAudioModal />
         </Suspense>
       )}
-      {isShortcutsModalOpen && (
-        <Suspense fallback={null}>
-          <KeyboardShortcutsModal />
-        </Suspense>
-      )}
       {isTheaterMode && (
         <Suspense fallback={null}>
           <TheaterVisualizerModal />
+        </Suspense>
+      )}
+      {isShortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal />
         </Suspense>
       )}
       <SharedPresetBanner />
