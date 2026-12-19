@@ -5,6 +5,7 @@ import {
   CloudRain,
   FileText,
   Film,
+  ImagePlus,
   Loader2,
   Monitor,
   Smartphone,
@@ -29,6 +30,7 @@ import type {
   VideoAspectRatio,
   VideoFps,
   VideoResolution,
+  WatermarkPosition,
 } from '../../types/studio';
 import { parseLyrics } from '../../video/lyricsParser';
 import {
@@ -77,6 +79,17 @@ const PARTICLE_OPTIONS: ReadonlyArray<{
 ];
 const LYRICS_POSITION_OPTIONS = ['top', 'center', 'bottom'] as const;
 const MAX_LYRICS_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_WATERMARK_FILE_BYTES = 5 * 1024 * 1024;
+const WATERMARK_POSITION_OPTIONS: ReadonlyArray<{
+  value: WatermarkPosition;
+  shortLabel: string;
+  label: string;
+}> = [
+  { value: 'top-left', shortLabel: 'TL', label: 'Top Left' },
+  { value: 'top-right', shortLabel: 'TR', label: 'Top Right' },
+  { value: 'bottom-left', shortLabel: 'BL', label: 'Bottom Left' },
+  { value: 'bottom-right', shortLabel: 'BR', label: 'Bottom Right' },
+];
 
 function getRenderStageLabel(stage: VideoExportStage | null): string {
   switch (stage) {
@@ -143,10 +156,13 @@ export function VideoSettingsPanel({
   const lyricsTextareaId = useId();
   const lyricsSyncId = useId();
   const lyricsInputRef = useRef<HTMLInputElement | null>(null);
+  const watermarkInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasAudio = useAudioStore((state) => Boolean(state.buffer));
 
   const config = useVideoMakerStore((state) => state.config);
+  const watermarkUrl = useVideoMakerStore((state) => state.watermarkUrl);
+  const setWatermark = useVideoMakerStore((state) => state.setWatermark);
   const isRendering = useVideoMakerStore((state) => state.isRendering);
   const renderProgress = useVideoMakerStore((state) => state.renderProgress);
   const setConfig = useVideoMakerStore((state) => state.setConfig);
@@ -174,6 +190,30 @@ export function VideoSettingsPanel({
   const lyricsOffsetSec = Math.abs(rawLyricsOffsetSec) < 0.001 ? 0 : rawLyricsOffsetSec;
   const lyricsPosition = config.lyricsPosition ?? 'bottom';
   const formattedLyricsOffset = `${lyricsOffsetSec > 0 ? '+' : ''}${lyricsOffsetSec.toFixed(1)}s`;
+  const watermarkPosition = config.watermarkPosition ?? 'top-right';
+  const watermarkOpacity = Math.min(100, Math.max(10, config.watermarkOpacity ?? 75));
+  const watermarkSizePercent = Math.min(25, Math.max(5, config.watermarkSizePercent ?? 12));
+
+  const handleWatermarkFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    if (file.type && !file.type.startsWith('image/')) {
+      useUiStore
+        .getState()
+        .addToast('Please select a valid image file (PNG, WebP, JPG, or SVG).', 'warning');
+      return;
+    }
+    if (file.size > MAX_WATERMARK_FILE_BYTES) {
+      useUiStore
+        .getState()
+        .addToast('Logo image is too large (max 5 MB).', 'warning');
+      return;
+    }
+    setWatermark(file);
+  };
 
   const lyricsCues = useMemo(
     () => (lyricsText ? parseLyrics(lyricsText) : []),
@@ -676,6 +716,116 @@ export function VideoSettingsPanel({
           disabled={isRendering}
           displayValue={formattedLyricsOffset}
           onChange={(value) => setConfig({ lyricsOffsetSec: value })}
+        />
+      </div>
+
+      {/* Channel Logo / Watermark Overlay */}
+      <div className="space-y-3 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#111B30] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#F1F5F9]">
+            <ImagePlus className="h-3.5 w-3.5 text-[#22D3EE]" />
+            <span>Channel Logo / Watermark</span>
+          </div>
+
+          <input
+            ref={watermarkInputRef}
+            type="file"
+            accept="image/png,image/webp,image/jpeg,image/svg+xml"
+            aria-label="Upload channel logo watermark"
+            onChange={handleWatermarkFileChange}
+            className="hidden"
+          />
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isRendering}
+              onClick={() => watermarkInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(56,189,248,0.2)] bg-[#050811] px-2.5 py-1.5 text-[11px] font-medium text-[#22D3EE] transition hover:border-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Upload className="h-3 w-3" />
+              <span>{watermarkUrl ? 'Replace' : 'Upload Logo'}</span>
+            </button>
+
+            {watermarkUrl && (
+              <button
+                type="button"
+                disabled={isRendering}
+                onClick={() => setWatermark(null)}
+                aria-label="Remove channel logo"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[rgba(56,189,248,0.18)] bg-[#050811] text-[#94A3B8] transition hover:border-red-400/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {watermarkUrl && (
+          <div className="flex items-center gap-3 rounded-lg border border-[rgba(56,189,248,0.12)] bg-[#050811]/70 px-3 py-2">
+            <img
+              src={watermarkUrl}
+              alt="Channel watermark preview"
+              className="h-8 w-8 rounded object-contain"
+            />
+            <span className="text-[11px] text-[#94A3B8]">
+              Active overlay · {WATERMARK_POSITION_OPTIONS.find((p) => p.value === watermarkPosition)?.label}
+            </span>
+          </div>
+        )}
+
+        <div>
+          <span className="mb-1.5 block text-[11px] text-[#94A3B8]">Corner Position</span>
+          <div
+            role="group"
+            aria-label="Watermark position"
+            className="grid grid-cols-4 gap-1.5 rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#050811] p-1"
+          >
+            {WATERMARK_POSITION_OPTIONS.map((opt) => {
+              const active = watermarkPosition === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={isRendering}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  onClick={() => setConfig({ watermarkPosition: opt.value })}
+                  className={`font-mono-tech rounded-md px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    active
+                      ? 'bg-[#2563EB]/25 text-[#22D3EE]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <StudioSlider
+          label="Logo Opacity"
+          ariaLabel="Watermark opacity"
+          value={watermarkOpacity}
+          min={10}
+          max={100}
+          step={5}
+          disabled={isRendering}
+          displayValue={`${Math.round(watermarkOpacity)}%`}
+          onChange={(value) => setConfig({ watermarkOpacity: value })}
+        />
+
+        <StudioSlider
+          label="Logo Size"
+          ariaLabel="Watermark size"
+          value={watermarkSizePercent}
+          min={5}
+          max={25}
+          step={1}
+          disabled={isRendering}
+          displayValue={`${Math.round(watermarkSizePercent)}%`}
+          onChange={(value) => setConfig({ watermarkSizePercent: value })}
         />
       </div>
 

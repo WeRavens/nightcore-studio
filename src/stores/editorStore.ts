@@ -11,6 +11,10 @@ import type {
 export interface EditorState {
   params: EditorParams;
   abMode: ABMode;
+  past: EditorParams[];
+  future: EditorParams[];
+  canUndo: boolean;
+  canRedo: boolean;
   setSpeed: (speed: number) => void;
   setPitch: (pitchSemitones: number) => void;
   toggleLink: () => void;
@@ -26,7 +30,41 @@ export interface EditorState {
   setABMode: (mode: ABMode) => void;
   toggleABMode: () => void;
   setParams: (params: EditorParams) => void;
+  undo: () => void;
+  redo: () => void;
+  clearHistory: () => void;
   resetAll: () => void;
+}
+
+const MAX_HISTORY = 50;
+const COALESCE_MS = 400;
+
+let lastActionKey: string | null = null;
+let lastActionAt = 0;
+
+function resetHistoryCoalesce(): void {
+  lastActionKey = null;
+  lastActionAt = 0;
+}
+
+function areParamsEqual(a: EditorParams, b: EditorParams): boolean {
+  return (
+    a.linked === b.linked &&
+    a.speed === b.speed &&
+    a.pitchSemitones === b.pitchSemitones &&
+    a.volume === b.volume &&
+    a.bassDb === b.bassDb &&
+    a.trebleDb === b.trebleDb &&
+    a.reverbMix === b.reverbMix &&
+    a.reverbDecay === b.reverbDecay &&
+    a.eqEnabled === b.eqEnabled &&
+    a.activePresetId === b.activePresetId &&
+    a.eqBands[0] === b.eqBands[0] &&
+    a.eqBands[1] === b.eqBands[1] &&
+    a.eqBands[2] === b.eqBands[2] &&
+    a.eqBands[3] === b.eqBands[3] &&
+    a.eqBands[4] === b.eqBands[4]
+  );
 }
 
 function clampRange(value: number, min: number, max: number, fallback: number): number {
@@ -89,15 +127,60 @@ function syncEngineABMode(mode: ABMode): void {
 
 /** Real-time Nightcore DSP parameter store synchronized with `HybridAudioEngine`. */
 export const useEditorStore = create<EditorState>()((set, get) => {
-  const commitParams = (nextParams: EditorParams) => {
+  const commitParams = (nextParams: EditorParams, actionKey?: string) => {
+    const current = get().params;
     const cloned = cloneEditorParams(nextParams);
-    set({ params: cloned });
+    if (areParamsEqual(current, cloned)) {
+      return;
+    }
+
+    const now = Date.now();
+    const state = get();
+    const shouldCoalesce =
+      Boolean(actionKey) &&
+      actionKey === lastActionKey &&
+      now - lastActionAt < COALESCE_MS &&
+      state.past.length > 0;
+
+    if (shouldCoalesce) {
+      lastActionAt = now;
+      const lastPast = state.past[state.past.length - 1];
+      if (areParamsEqual(lastPast, cloned)) {
+        const trimmedPast = state.past.slice(0, -1);
+        resetHistoryCoalesce();
+        set({
+          params: cloned,
+          past: trimmedPast,
+          canUndo: trimmedPast.length > 0,
+        });
+      } else {
+        set({ params: cloned });
+      }
+    } else {
+      const nextPast = [...state.past, cloneEditorParams(current)];
+      if (nextPast.length > MAX_HISTORY) {
+        nextPast.splice(0, nextPast.length - MAX_HISTORY);
+      }
+      lastActionKey = actionKey ?? null;
+      lastActionAt = now;
+      set({
+        params: cloned,
+        past: nextPast,
+        future: [],
+        canUndo: nextPast.length > 0,
+        canRedo: false,
+      });
+    }
     syncEngineParams(cloned);
   };
 
   return {
     params: cloneEditorParams(DEFAULT_EDITOR_PARAMS),
     abMode: 'B',
+    past: [],
+    future: [],
+    canUndo: false,
+    canRedo: false,
 
     setSpeed: (speed) => {
       const current = get().params;
@@ -105,12 +188,15 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       const nextPitch = current.linked
         ? roundLinkedPitch(nextSpeed)
         : current.pitchSemitones;
-      commitParams({
-        ...current,
-        speed: nextSpeed,
-        pitchSemitones: nextPitch,
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          speed: nextSpeed,
+          pitchSemitones: nextPitch,
+          activePresetId: null,
+        },
+        'speed',
+      );
     },
 
     setPitch: (pitchSemitones) => {
@@ -119,12 +205,15 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       const nextSpeed = current.linked
         ? clampSpeed(pitchToSpeed(nextPitch))
         : current.speed;
-      commitParams({
-        ...current,
-        speed: nextSpeed,
-        pitchSemitones: nextPitch,
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          speed: nextSpeed,
+          pitchSemitones: nextPitch,
+          activePresetId: null,
+        },
+        'pitch',
+      );
     },
 
     toggleLink: () => {
@@ -142,47 +231,62 @@ export const useEditorStore = create<EditorState>()((set, get) => {
 
     setVolume: (volume) => {
       const current = get().params;
-      commitParams({
-        ...current,
-        volume: clampRange(volume, 0, 150, current.volume),
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          volume: clampRange(volume, 0, 150, current.volume),
+          activePresetId: null,
+        },
+        'volume',
+      );
     },
 
     setBass: (bassDb) => {
       const current = get().params;
-      commitParams({
-        ...current,
-        bassDb: clampRange(bassDb, -12, 12, current.bassDb),
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          bassDb: clampRange(bassDb, -12, 12, current.bassDb),
+          activePresetId: null,
+        },
+        'bass',
+      );
     },
 
     setTreble: (trebleDb) => {
       const current = get().params;
-      commitParams({
-        ...current,
-        trebleDb: clampRange(trebleDb, -12, 12, current.trebleDb),
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          trebleDb: clampRange(trebleDb, -12, 12, current.trebleDb),
+          activePresetId: null,
+        },
+        'treble',
+      );
     },
 
     setReverbMix: (reverbMix) => {
       const current = get().params;
-      commitParams({
-        ...current,
-        reverbMix: clampRange(reverbMix, 0, 100, current.reverbMix),
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          reverbMix: clampRange(reverbMix, 0, 100, current.reverbMix),
+          activePresetId: null,
+        },
+        'reverbMix',
+      );
     },
 
     setReverbDecay: (reverbDecay) => {
       const current = get().params;
-      commitParams({
-        ...current,
-        reverbDecay: clampRange(reverbDecay, 1.5, 3.8, current.reverbDecay),
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          reverbDecay: clampRange(reverbDecay, 1.5, 3.8, current.reverbDecay),
+          activePresetId: null,
+        },
+        'reverbDecay',
+      );
     },
 
     setEqBand: (index, gainDb) => {
@@ -192,11 +296,14 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       const current = get().params;
       const nextBands = [...current.eqBands] as [number, number, number, number, number];
       nextBands[index] = clampRange(gainDb, -12, 12, nextBands[index]);
-      commitParams({
-        ...current,
-        eqBands: nextBands,
-        activePresetId: null,
-      });
+      commitParams(
+        {
+          ...current,
+          eqBands: nextBands,
+          activePresetId: null,
+        },
+        `eq-${index}`,
+      );
     },
 
     toggleEqBypass: () => {
@@ -247,9 +354,65 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       commitParams(nextParams);
     },
 
+    undo: () => {
+      const state = get();
+      if (state.past.length === 0) {
+        return;
+      }
+      const nextPast = state.past.slice(0, -1);
+      const previous = cloneEditorParams(state.past[state.past.length - 1]);
+      const nextFuture = [cloneEditorParams(state.params), ...state.future].slice(0, MAX_HISTORY);
+      resetHistoryCoalesce();
+      set({
+        params: previous,
+        past: nextPast,
+        future: nextFuture,
+        canUndo: nextPast.length > 0,
+        canRedo: nextFuture.length > 0,
+      });
+      syncEngineParams(previous);
+    },
+
+    redo: () => {
+      const state = get();
+      if (state.future.length === 0) {
+        return;
+      }
+      const next = cloneEditorParams(state.future[0]);
+      const nextFuture = state.future.slice(1);
+      const nextPast = [...state.past, cloneEditorParams(state.params)].slice(-MAX_HISTORY);
+      resetHistoryCoalesce();
+      set({
+        params: next,
+        past: nextPast,
+        future: nextFuture,
+        canUndo: nextPast.length > 0,
+        canRedo: nextFuture.length > 0,
+      });
+      syncEngineParams(next);
+    },
+
+    clearHistory: () => {
+      resetHistoryCoalesce();
+      set({
+        past: [],
+        future: [],
+        canUndo: false,
+        canRedo: false,
+      });
+    },
+
     resetAll: () => {
       const resetParams = cloneEditorParams(DEFAULT_EDITOR_PARAMS);
-      set({ params: resetParams, abMode: 'B' });
+      resetHistoryCoalesce();
+      set({
+        params: resetParams,
+        abMode: 'B',
+        past: [],
+        future: [],
+        canUndo: false,
+        canRedo: false,
+      });
       syncEngineParams(resetParams);
       syncEngineABMode('B');
     },

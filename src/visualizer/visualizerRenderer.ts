@@ -4,6 +4,7 @@ import type {
   VisualizerColorScheme,
   VisualizerConfig,
   VisualizerMode,
+  WatermarkPosition,
 } from '../types/studio';
 import { drawParticleLayer } from './particleLayer';
 
@@ -34,6 +35,12 @@ export interface VisualizerFrameInput {
   particleIntensity?: number;
   activeLyric?: ActiveLyricOverlay | null;
   lyricsPosition?: LyricsPosition;
+  watermark?: CanvasImageSource | null;
+  watermarkWidth?: number;
+  watermarkHeight?: number;
+  watermarkPosition?: WatermarkPosition;
+  watermarkOpacity?: number;
+  watermarkSizePercent?: number;
 }
 
 interface ColorPalette {
@@ -497,6 +504,20 @@ export class VisualizerRenderer {
           hasTitle,
           hasSubtitle,
           textPosition,
+        );
+      }
+
+      if (input.watermark) {
+        this.drawWatermarkOverlay(
+          ctx,
+          width,
+          height,
+          input.watermark,
+          input.watermarkWidth,
+          input.watermarkHeight,
+          input.watermarkPosition ?? 'top-right',
+          input.watermarkOpacity ?? 75,
+          input.watermarkSizePercent ?? 12,
         );
       }
     } finally {
@@ -1357,6 +1378,47 @@ export class VisualizerRenderer {
           cursorY += nextLineHeight;
         }
       }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  private drawWatermarkOverlay(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    watermark: CanvasImageSource,
+    explicitWidth: number | undefined,
+    explicitHeight: number | undefined,
+    position: WatermarkPosition,
+    opacity: number,
+    sizePercent: number,
+  ): void {
+    const info = resolveArtworkDimensions(watermark, explicitWidth, explicitHeight);
+    if (!info.ready || info.width <= 0 || info.height <= 0) {
+      return;
+    }
+
+    const maxW = width * (clamp(sizePercent, 5, 25) / 100);
+    const maxH = height * 0.25;
+    const scale = Math.min(maxW / info.width, maxH / info.height);
+    const drawW = Math.max(1, info.width * scale);
+    const drawH = Math.max(1, info.height * scale);
+    const margin = Math.max(16, Math.min(width, height) * 0.035);
+
+    const x =
+      position === 'top-left' || position === 'bottom-left'
+        ? margin
+        : Math.max(margin, width - drawW - margin);
+    const y =
+      position === 'top-left' || position === 'top-right'
+        ? margin
+        : Math.max(margin, height - drawH - margin);
+
+    ctx.save();
+    try {
+      ctx.globalAlpha = clamp(opacity, 10, 100) / 100;
+      ctx.drawImage(watermark, x, y, drawW, drawH);
     } finally {
       ctx.restore();
     }

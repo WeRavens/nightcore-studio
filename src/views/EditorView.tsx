@@ -28,14 +28,29 @@ import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
 import { useUiStore } from '../stores/uiStore';
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  'range',
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'file',
+  'color',
+]);
+
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') {
     return false;
   }
   const el = target as HTMLElement;
   const tag = el.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+  if (tag === 'TEXTAREA' || tag === 'SELECT') {
     return true;
+  }
+  if (tag === 'INPUT') {
+    const inputType = ((el as HTMLInputElement).type || 'text').toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(inputType);
   }
   return Boolean(el.isContentEditable);
 }
@@ -84,16 +99,29 @@ export function EditorView() {
         useUiStore.getState().isExportModalOpen ||
         useUiStore.getState().isShortcutsModalOpen ||
         event.defaultPrevented ||
-        event.repeat ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
+        event.repeat
       ) {
         return;
       }
 
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
       if (isEditableKeyboardTarget(event.target) || isEditableKeyboardTarget(activeEl)) {
+        return;
+      }
+
+      const lower = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (lower === 'z' && !event.shiftKey) {
+          event.preventDefault();
+          useEditorStore.getState().undo();
+        } else if (lower === 'y' || (lower === 'z' && event.shiftKey)) {
+          event.preventDefault();
+          useEditorStore.getState().redo();
+        }
+        return;
+      }
+
+      if (event.altKey) {
         return;
       }
 
@@ -106,7 +134,6 @@ export function EditorView() {
         return;
       }
 
-      const lower = event.key.toLowerCase();
       if (lower === 'b') {
         event.preventDefault();
         useEditorStore.getState().toggleABMode();
@@ -114,6 +141,12 @@ export function EditorView() {
         event.preventDefault();
         const audio = useAudioStore.getState();
         audio.setLoop(!audio.isLooping);
+      } else if (event.key === '[') {
+        event.preventDefault();
+        useAudioStore.getState().setLoopMarkerA();
+      } else if (event.key === ']') {
+        event.preventDefault();
+        useAudioStore.getState().setLoopMarkerB();
       } else if (lower === 'f') {
         event.preventDefault();
         const ui = useUiStore.getState();

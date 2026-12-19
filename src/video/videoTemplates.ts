@@ -125,6 +125,9 @@ export function applyVideoTemplate(
       lyricsText: currentVideoConfig.lyricsText,
       lyricsSyncToSpeed: currentVideoConfig.lyricsSyncToSpeed,
       lyricsOffsetSec: currentVideoConfig.lyricsOffsetSec,
+      watermarkPosition: currentVideoConfig.watermarkPosition,
+      watermarkOpacity: currentVideoConfig.watermarkOpacity,
+      watermarkSizePercent: currentVideoConfig.watermarkSizePercent,
     },
     visualizerConfig: {
       ...currentVisualizerConfig,

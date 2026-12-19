@@ -548,6 +548,9 @@ describe('Zustand Studio Stores', () => {
         lyricsSyncToSpeed: true,
         lyricsOffsetSec: 0,
         lyricsPosition: 'bottom',
+        watermarkPosition: 'top-right',
+        watermarkOpacity: 75,
+        watermarkSizePercent: 12,
       });
 
       useVideoMakerStore.getState().replaceConfig({

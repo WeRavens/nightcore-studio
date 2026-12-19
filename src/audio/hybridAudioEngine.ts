@@ -1,6 +1,6 @@
 import type { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import soundtouchProcessorUrl from '@soundtouchjs/audio-worklet/processor?url';
-import type { EditorParams } from '../types/studio';
+import type { EditorParams, LoopRegion } from '../types/studio';
 import {
   applyParamsToChain,
   createEffectChain,
@@ -24,6 +24,7 @@ interface ActiveBranch {
 }
 
 const AB_CROSSFADE_SECONDS = 0.015;
+const MIN_LOOP_SPAN_SECONDS = 0.25;
 const DEFAULT_FREQUENCY_BINS = 1024;
 const DEFAULT_TIME_DOMAIN_SIZE = 2048;
 
@@ -61,6 +62,7 @@ export class HybridAudioEngine {
   };
   private abMode: ABMode = 'B';
   private loop = false;
+  private loopRegion: LoopRegion | null = null;
   private isPlaying = false;
   private pausedSourceTime = 0;
   private anchorSourceTime = 0;
@@ -111,6 +113,7 @@ export class HybridAudioEngine {
     this.stopAllBranchesImmediate();
     this.isPlaying = false;
     this.buffer = buffer;
+    this.loopRegion = null;
     this.pausedSourceTime = 0;
     this.anchorSourceTime = 0;
     this.anchorContextTime = getSafeContextTime(this.ctx);
@@ -143,7 +146,10 @@ export class HybridAudioEngine {
 
     const duration = this.getDuration();
     let offset = clampSourceTime(this.pausedSourceTime, duration);
-    if (duration > 0 && offset >= duration) {
+    if (this.loop && this.loopRegion && offset >= this.loopRegion.endSec) {
+      offset = this.loopRegion.startSec;
+      this.pausedSourceTime = offset;
+    } else if (duration > 0 && offset >= duration) {
       offset = 0;
       this.pausedSourceTime = 0;
     }
@@ -167,7 +173,13 @@ export class HybridAudioEngine {
   /** Seek to `timeSeconds` (clamped to `[0, duration]`), preserving play/pause state. */
   seek(timeSeconds: number): void {
     const duration = this.getDuration();
-    const clamped = clampSourceTime(timeSeconds, duration);
+    let clamped = clampSourceTime(timeSeconds, duration);
+    if (this.loop && this.loopRegion && clamped >= this.loopRegion.endSec) {
+      const span = this.loopRegion.endSec - this.loopRegion.startSec;
+      if (span > 0) {
+        clamped = this.loopRegion.startSec + ((clamped - this.loopRegion.startSec) % span);
+      }
+    }
     this.pausedSourceTime = clamped;
 
     if (!this.isPlaying || !this.ctx || !this.chain || !this.buffer || !this.activeBranch) {
@@ -179,7 +191,7 @@ export class HybridAudioEngine {
     this.crossfadeToBranch(clamped, AB_CROSSFADE_SECONDS);
   }
 
-  /** Toggle seamless track looping. */
+  /** Toggle seamless track or A–B region looping. */
   setLoop(loop: boolean): void {
     const currentPos = this.getSourceTimeSeconds();
     this.loop = Boolean(loop);
@@ -189,7 +201,79 @@ export class HybridAudioEngine {
       this.anchorContextTime = getSafeContextTime(this.ctx);
     }
     if (this.activeBranch) {
+      const duration = this.getDuration();
       this.activeBranch.source.loop = this.loop;
+      if (this.loop && this.loopRegion) {
+        this.applySourceLoopBounds(
+          this.activeBranch.source,
+          this.loopRegion.startSec,
+          this.loopRegion.endSec,
+        );
+        if (this.isPlaying && currentPos >= this.loopRegion.endSec) {
+          this.crossfadeToBranch(this.loopRegion.startSec, AB_CROSSFADE_SECONDS);
+        }
+      } else {
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
+      }
+    }
+  }
+
+  /** Set or clear the active A–B loop region in canonical source seconds. */
+  setLoopRegion(region: LoopRegion | null): void {
+    const duration = this.getDuration();
+    if (
+      !region ||
+      duration <= MIN_LOOP_SPAN_SECONDS ||
+      !Number.isFinite(region.startSec) ||
+      !Number.isFinite(region.endSec)
+    ) {
+      this.loopRegion = null;
+      if (this.activeBranch) {
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
+      }
+      return;
+    }
+
+    const startSec = clampSourceTime(Math.min(region.startSec, region.endSec), duration);
+    const endSec = clampSourceTime(Math.max(region.startSec, region.endSec), duration);
+    if (endSec - startSec < MIN_LOOP_SPAN_SECONDS) {
+      this.loopRegion = null;
+      if (this.activeBranch) {
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
+      }
+      return;
+    }
+
+    const currentPos = this.getSourceTimeSeconds();
+    this.loopRegion = { startSec, endSec };
+
+    if (this.activeBranch && this.ctx) {
+      const now = getSafeContextTime(this.ctx);
+      this.anchorSourceTime = currentPos;
+      this.anchorContextTime = now;
+      if (this.loop) {
+        this.applySourceLoopBounds(this.activeBranch.source, startSec, endSec);
+      } else {
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
+      }
+
+      if (this.isPlaying && this.loop && currentPos >= endSec) {
+        this.crossfadeToBranch(startSec, AB_CROSSFADE_SECONDS);
+      }
+    }
+  }
+
+  private applySourceLoopBounds(
+    source: AudioBufferSourceNode,
+    startSec: number,
+    endSec: number,
+  ): void {
+    if (startSec >= source.loopEnd) {
+      source.loopEnd = endSec;
+      source.loopStart = startSec;
+    } else {
+      source.loopStart = startSec;
+      source.loopEnd = endSec;
     }
   }
 
@@ -311,6 +395,13 @@ export class HybridAudioEngine {
       return 0;
     }
     if (this.loop) {
+      if (this.loopRegion && raw >= this.loopRegion.endSec) {
+        const span = this.loopRegion.endSec - this.loopRegion.startSec;
+        if (span > 0) {
+          const wrapped = this.loopRegion.startSec + ((raw - this.loopRegion.startSec) % span);
+          return Number.isFinite(wrapped) ? wrapped : this.loopRegion.startSec;
+        }
+      }
       const wrapped = raw % duration;
       return Number.isFinite(wrapped) && wrapped >= 0 ? wrapped : 0;
     }
@@ -366,6 +457,7 @@ export class HybridAudioEngine {
       this.ctx = null;
     }
     this.buffer = null;
+    this.loopRegion = null;
     this.pausedSourceTime = 0;
     this.anchorSourceTime = 0;
     this.anchorContextTime = 0;
@@ -462,8 +554,8 @@ export class HybridAudioEngine {
     const source = this.ctx.createBufferSource();
     source.buffer = this.buffer;
     source.loop = this.loop;
-    source.loopStart = 0;
-    source.loopEnd = duration;
+    source.loopStart = this.loop && this.loopRegion ? this.loopRegion.startSec : 0;
+    source.loopEnd = this.loop && this.loopRegion ? this.loopRegion.endSec : duration;
     source.playbackRate.value = effectiveSpeed;
 
     const branchGain = this.ctx.createGain();

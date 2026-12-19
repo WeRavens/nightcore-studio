@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { Pause, Play, Repeat, RotateCcw, RotateCw } from 'lucide-react';
+import { Pause, Play, Repeat, RotateCcw, RotateCw, X } from 'lucide-react';
 import {
   clampSourceTime,
   computeTransformedDuration,
@@ -45,9 +45,14 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
   const currentTime = useAudioStore((state) => state.currentTime);
   const isPlaying = useAudioStore((state) => state.isPlaying);
   const isLooping = useAudioStore((state) => state.isLooping);
+  const loopRegion = useAudioStore((state) => state.loopRegion);
+  const loopMarkerA = useAudioStore((state) => state.loopMarkerA);
   const togglePlay = useAudioStore((state) => state.togglePlay);
   const seek = useAudioStore((state) => state.seek);
   const setLoop = useAudioStore((state) => state.setLoop);
+  const setLoopMarkerA = useAudioStore((state) => state.setLoopMarkerA);
+  const setLoopMarkerB = useAudioStore((state) => state.setLoopMarkerB);
+  const clearLoopRegion = useAudioStore((state) => state.clearLoopRegion);
 
   const speed = useEditorStore((state) => state.params.speed);
   const abMode = useEditorStore((state) => state.abMode);
@@ -319,6 +324,52 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
             ))}
           </g>
 
+          {hasTrack && duration > 0 && loopRegion && (
+            <g data-testid="waveform-loop-region" opacity={isLooping ? 1 : 0.45}>
+              <rect
+                x={clampUnit(loopRegion.startSec / duration) * SVG_WIDTH}
+                y={0}
+                width={
+                  Math.max(
+                    2,
+                    clampUnit((loopRegion.endSec - loopRegion.startSec) / duration) * SVG_WIDTH,
+                  )
+                }
+                height={SVG_HEIGHT}
+                fill="rgba(6, 182, 212, 0.16)"
+              />
+              <line
+                x1={clampUnit(loopRegion.startSec / duration) * SVG_WIDTH}
+                y1={0}
+                x2={clampUnit(loopRegion.startSec / duration) * SVG_WIDTH}
+                y2={SVG_HEIGHT}
+                stroke="#3B82F6"
+                strokeWidth={2}
+              />
+              <line
+                x1={clampUnit(loopRegion.endSec / duration) * SVG_WIDTH}
+                y1={0}
+                x2={clampUnit(loopRegion.endSec / duration) * SVG_WIDTH}
+                y2={SVG_HEIGHT}
+                stroke="#22D3EE"
+                strokeWidth={2}
+              />
+            </g>
+          )}
+
+          {hasTrack && duration > 0 && !loopRegion && loopMarkerA !== null && (
+            <line
+              data-testid="waveform-marker-a"
+              x1={clampUnit(loopMarkerA / duration) * SVG_WIDTH}
+              y1={0}
+              x2={clampUnit(loopMarkerA / duration) * SVG_WIDTH}
+              y2={SVG_HEIGHT}
+              stroke="#3B82F6"
+              strokeWidth={2}
+              strokeDasharray="4 3"
+            />
+          )}
+
           {hasTrack && (
             <g>
               <line
@@ -409,6 +460,48 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
             <Repeat className="h-3.5 w-3.5" />
             <span>Loop</span>
           </button>
+
+          <div className="flex items-center gap-1" role="group" aria-label="A-B loop markers">
+            <button
+              type="button"
+              disabled={!hasTrack}
+              onClick={() => setLoopMarkerA()}
+              aria-label="Set loop point A"
+              title="Set A–B loop start ([)"
+              className={`font-mono-tech inline-flex h-9 items-center rounded-lg border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                loopMarkerA !== null
+                  ? 'border-[#3B82F6]/70 bg-[#2563EB]/20 text-[#60A5FA]'
+                  : 'border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]'
+              }`}
+            >
+              A
+            </button>
+            <button
+              type="button"
+              disabled={!hasTrack}
+              onClick={() => setLoopMarkerB()}
+              aria-label="Set loop point B"
+              title="Set A–B loop end (])"
+              className={`font-mono-tech inline-flex h-9 items-center rounded-lg border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                loopRegion !== null
+                  ? 'border-[#22D3EE]/70 bg-[#06B6D4]/20 text-[#22D3EE]'
+                  : 'border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] hover:border-[#22D3EE]/50 hover:text-[#F1F5F9]'
+              }`}
+            >
+              B
+            </button>
+            {(loopRegion !== null || loopMarkerA !== null) && (
+              <button
+                type="button"
+                onClick={clearLoopRegion}
+                aria-label="Clear A-B loop"
+                title="Clear A–B loop markers"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] transition hover:border-red-400/45 hover:text-red-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Transformed Elapsed & Total Timecode */}

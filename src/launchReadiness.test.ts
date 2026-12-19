@@ -20,7 +20,7 @@ describe('WeRavens launch readiness', () => {
       version: string;
       app: { security: { csp: string } };
     };
-    expect(tauriConfig.version).toBe('1.1.0');
+    expect(tauriConfig.version).toBe('1.2.0');
     expect(tauriConfig.app.security.csp).not.toContain('fonts.googleapis.com');
     expect(tauriConfig.app.security.csp).not.toContain('fonts.gstatic.com');
   });

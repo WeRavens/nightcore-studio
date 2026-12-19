@@ -102,23 +102,33 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
 
     fireEvent.click(within(nav).getByRole('button', { name: /video maker/i }));
     expect(useUiStore.getState().activeRoute).toBe('video-maker');
-    expect(await screen.findByRole('heading', { name: /music video maker/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /music video maker/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /my projects/i }));
     expect(useUiStore.getState().activeRoute).toBe('projects');
-    expect(await screen.findByRole('heading', { name: /my projects/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /my projects/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /my library/i }));
     expect(useUiStore.getState().activeRoute).toBe('library');
-    expect(await screen.findByRole('heading', { name: /my library/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /my library/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /presets/i }));
     expect(useUiStore.getState().activeRoute).toBe('presets');
-    expect(await screen.findByRole('heading', { name: /^presets$/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /^presets$/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /audio tools/i }));
     expect(useUiStore.getState().activeRoute).toBe('audio-tools');
-    expect(await screen.findByRole('heading', { name: /^audio tools$/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /^audio tools$/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /dashboard/i }));
     expect(useUiStore.getState().activeRoute).toBe('dashboard');

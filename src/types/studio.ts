@@ -26,10 +26,21 @@ export type VideoFps = 30 | 60;
 
 export type ParticleEffect = 'none' | 'rain' | 'snow' | 'sparks';
 
+export type WatermarkPosition =
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right';
+
 export interface LyricCue {
   startSec: number;
   endSec?: number;
   text: string;
+}
+
+export interface LoopRegion {
+  startSec: number;
+  endSec: number;
 }
 
 export type AudioExportFormat = 'mp3' | 'wav' | 'flac';
@@ -73,6 +84,9 @@ export interface VideoConfig {
   lyricsSyncToSpeed?: boolean;
   lyricsOffsetSec?: number;
   lyricsPosition?: 'top' | 'center' | 'bottom';
+  watermarkPosition?: WatermarkPosition;
+  watermarkOpacity?: number;
+  watermarkSizePercent?: number;
 }
 
 export interface PresetDefinition {
