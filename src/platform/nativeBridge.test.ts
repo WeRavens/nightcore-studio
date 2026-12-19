@@ -72,7 +72,11 @@ import {
   uint8ArrayToBase64,
 } from './nativeBridge';
 import { initMobileLifecycle } from './mobileLifecycle';
-import { saveBlobToDisk, saveExportedBlob } from '../storage/fileSaveAdapter';
+import {
+  isSaveFilePickerSupported,
+  saveBlobToDisk,
+  saveExportedBlob,
+} from '../storage/fileSaveAdapter';
 
 async function waitForAssertion(fn: () => void): Promise<void> {
   await vi.waitFor(fn);
@@ -86,6 +90,9 @@ describe('nativeBridge & mobileLifecycle', () => {
     useUiStore.setState({
       activeRoute: 'dashboard',
       isExportModalOpen: false,
+      isShortcutsModalOpen: false,
+      isTheaterMode: false,
+      isMobileMenuOpen: false,
       exportOverride: null,
       toasts: [],
     });
@@ -337,18 +344,42 @@ describe('nativeBridge & mobileLifecycle', () => {
     });
 
     // Priority 1: close export modal
-    useUiStore.setState({ activeRoute: 'editor', isExportModalOpen: true });
+    useUiStore.setState({
+      activeRoute: 'editor',
+      isExportModalOpen: true,
+      isShortcutsModalOpen: true,
+      isTheaterMode: true,
+      isMobileMenuOpen: true,
+    });
     backHandler!();
     expect(useUiStore.getState().isExportModalOpen).toBe(false);
+    expect(useUiStore.getState().isShortcutsModalOpen).toBe(true);
+    expect(mocks.appExitApp).not.toHaveBeenCalled();
+
+    // Priority 2: close shortcuts modal
+    backHandler!();
+    expect(useUiStore.getState().isShortcutsModalOpen).toBe(false);
+    expect(useUiStore.getState().isTheaterMode).toBe(true);
+    expect(mocks.appExitApp).not.toHaveBeenCalled();
+
+    // Priority 3: close theater mode
+    backHandler!();
+    expect(useUiStore.getState().isTheaterMode).toBe(false);
+    expect(useUiStore.getState().isMobileMenuOpen).toBe(true);
+    expect(mocks.appExitApp).not.toHaveBeenCalled();
+
+    // Priority 4: close mobile drawer
+    backHandler!();
+    expect(useUiStore.getState().isMobileMenuOpen).toBe(false);
     expect(useUiStore.getState().activeRoute).toBe('editor');
     expect(mocks.appExitApp).not.toHaveBeenCalled();
 
-    // Priority 2: navigate back to dashboard
+    // Priority 5: navigate back to dashboard
     backHandler!();
     expect(useUiStore.getState().activeRoute).toBe('dashboard');
     expect(mocks.appExitApp).not.toHaveBeenCalled();
 
-    // Priority 3: exit app on dashboard
+    // Priority 6: exit app on dashboard
     backHandler!();
     expect(mocks.appExitApp).toHaveBeenCalledTimes(1);
 
@@ -376,5 +407,30 @@ describe('nativeBridge & mobileLifecycle', () => {
     await waitForAssertion(() => {
       expect(lateRemoveSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('hides window.showSaveFilePicker inside Tauri and Capacitor native runtimes', () => {
+    const picker = vi.fn();
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      configurable: true,
+      value: picker,
+    });
+
+    expect(isSaveFilePickerSupported()).toBe(true);
+
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      configurable: true,
+      value: {},
+    });
+    expect(isSaveFilePickerSupported()).toBe(false);
+
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+    Object.defineProperty(window, 'Capacitor', {
+      configurable: true,
+      value: { isNativePlatform: () => true },
+    });
+    expect(isSaveFilePickerSupported()).toBe(false);
+
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
   });
 });

@@ -26,6 +26,9 @@ export interface UiState {
   projectId: string | null;
   projectName: string;
   isExportModalOpen: boolean;
+  isMobileMenuOpen: boolean;
+  isShortcutsModalOpen: boolean;
+  isTheaterMode: boolean;
   exportOverride: ExportModalOverride | null;
   sharedPresetBanner: SharedPresetBannerData | null;
   toasts: ToastMessage[];
@@ -33,6 +36,9 @@ export interface UiState {
   setProjectId: (projectId: string | null) => void;
   setProjectName: (projectName: string) => void;
   setExportModalOpen: (isOpen: boolean) => void;
+  setMobileMenuOpen: (isOpen: boolean) => void;
+  setShortcutsModalOpen: (isOpen: boolean) => void;
+  setTheaterMode: (isOpen: boolean) => void;
   openExportModalWithOverride: (override: ExportModalOverride) => void;
   setSharedPresetBanner: (data: SharedPresetBannerData | null) => void;
   addToast: (message: string, variant?: ToastVariant) => string;
@@ -53,11 +59,18 @@ export const useUiStore = create<UiState>()((set) => ({
   projectId: null,
   projectName: 'Untitled Project',
   isExportModalOpen: false,
+  isMobileMenuOpen: false,
+  isShortcutsModalOpen: false,
+  isTheaterMode: false,
   exportOverride: null,
   sharedPresetBanner: null,
   toasts: [],
 
-  setRoute: (activeRoute) => set({ activeRoute }),
+  setRoute: (activeRoute) =>
+    set((state) => ({
+      activeRoute,
+      isTheaterMode: activeRoute === 'editor' ? state.isTheaterMode : false,
+    })),
 
   setProjectId: (projectId) => set({ projectId }),
 
@@ -68,6 +81,12 @@ export const useUiStore = create<UiState>()((set) => ({
       isExportModalOpen,
       exportOverride: isExportModalOpen ? state.exportOverride : null,
     })),
+
+  setMobileMenuOpen: (isMobileMenuOpen) => set({ isMobileMenuOpen }),
+
+  setShortcutsModalOpen: (isShortcutsModalOpen) => set({ isShortcutsModalOpen }),
+
+  setTheaterMode: (isTheaterMode) => set({ isTheaterMode }),
 
   openExportModalWithOverride: (exportOverride) =>
     set({

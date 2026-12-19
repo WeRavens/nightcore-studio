@@ -35,6 +35,12 @@ export function initMobileLifecycle(): () => void {
         const ui = useUiStore.getState();
         if (ui.isExportModalOpen) {
           ui.setExportModalOpen(false);
+        } else if (ui.isShortcutsModalOpen) {
+          ui.setShortcutsModalOpen(false);
+        } else if (ui.isTheaterMode) {
+          ui.setTheaterMode(false);
+        } else if (ui.isMobileMenuOpen) {
+          ui.setMobileMenuOpen(false);
         } else if (ui.activeRoute !== 'dashboard') {
           ui.setRoute('dashboard');
         } else {
