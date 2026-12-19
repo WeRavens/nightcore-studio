@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Film,
   Loader2,
+  Maximize2,
   Music2,
   Palette,
   Upload,
@@ -66,6 +67,7 @@ export function EditorView() {
   const setRoute = useUiStore((state) => state.setRoute);
   const setProjectId = useUiStore((state) => state.setProjectId);
   const setProjectName = useUiStore((state) => state.setProjectName);
+  const setTheaterMode = useUiStore((state) => state.setTheaterMode);
   const addToast = useUiStore((state) => state.addToast);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -80,6 +82,7 @@ export function EditorView() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         useUiStore.getState().isExportModalOpen ||
+        useUiStore.getState().isShortcutsModalOpen ||
         event.defaultPrevented ||
         event.repeat ||
         event.ctrlKey ||
@@ -111,6 +114,12 @@ export function EditorView() {
         event.preventDefault();
         const audio = useAudioStore.getState();
         audio.setLoop(!audio.isLooping);
+      } else if (lower === 'f') {
+        event.preventDefault();
+        const ui = useUiStore.getState();
+        if (!ui.isTheaterMode) {
+          ui.setTheaterMode(true);
+        }
       }
     };
 
@@ -291,6 +300,17 @@ export function EditorView() {
                   <span>Change Track</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setTheaterMode(true)}
+                aria-label="Theater Mode"
+                title="Fullscreen Visualizer Theater Mode [Shortcut: F]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE]"
+              >
+                <Maximize2 className="h-3.5 w-3.5 text-[#22D3EE]" />
+                <span className="hidden sm:inline">Theater</span>
+              </button>
 
               <button
                 type="button"

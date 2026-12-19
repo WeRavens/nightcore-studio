@@ -34,6 +34,16 @@ const ExportAudioModal = lazy(() =>
     default: m.ExportAudioModal,
   })),
 );
+const KeyboardShortcutsModal = lazy(() =>
+  import('./components/common/KeyboardShortcutsModal').then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  })),
+);
+const TheaterVisualizerModal = lazy(() =>
+  import('./components/visualizer/TheaterVisualizerModal').then((m) => ({
+    default: m.TheaterVisualizerModal,
+  })),
+);
 
 function ViewLoadingFallback() {
   return (
@@ -76,6 +86,8 @@ function renderActiveView(route: NavRoute) {
 export function App() {
   const activeRoute = useUiStore((state) => state.activeRoute);
   const isExportModalOpen = useUiStore((state) => state.isExportModalOpen);
+  const isShortcutsModalOpen = useUiStore((state) => state.isShortcutsModalOpen);
+  const isTheaterMode = useUiStore((state) => state.isTheaterMode);
 
   useEffect(() => initMobileLifecycle(), []);
 
@@ -135,6 +147,16 @@ export function App() {
       {isExportModalOpen && (
         <Suspense fallback={null}>
           <ExportAudioModal />
+        </Suspense>
+      )}
+      {isShortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal />
+        </Suspense>
+      )}
+      {isTheaterMode && (
+        <Suspense fallback={null}>
+          <TheaterVisualizerModal />
         </Suspense>
       )}
       <SharedPresetBanner />
