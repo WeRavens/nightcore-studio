@@ -21,6 +21,8 @@ interface SharePayloadV1 {
   rd: number;
   ee: boolean;
   eq: [number, number, number, number, number];
+  sw?: number;
+  fs?: number;
 }
 
 export interface DecodedShareablePreset {
@@ -78,6 +80,8 @@ function sanitizeParams(raw: {
   reverbDecay: unknown;
   eqEnabled: unknown;
   eqBands: unknown[];
+  stereoWidth?: unknown;
+  formantShift?: unknown;
 }): Omit<EditorParams, 'activePresetId'> {
   const linked = Boolean(raw.linked);
   const speed = clampSpeed(typeof raw.speed === 'number' ? raw.speed : 1.0);
@@ -85,7 +89,7 @@ function sanitizeParams(raw: {
     ? roundLinkedPitch(speed)
     : clampPitch(typeof raw.pitchSemitones === 'number' ? raw.pitchSemitones : 0);
 
-  return {
+  const sanitized: Omit<EditorParams, 'activePresetId'> = {
     linked,
     speed,
     pitchSemitones,
@@ -103,6 +107,21 @@ function sanitizeParams(raw: {
       clampRange(raw.eqBands[4], -12, 12, 0),
     ],
   };
+
+  if (typeof raw.stereoWidth === 'number' && Number.isFinite(raw.stereoWidth)) {
+    const sw = clampRange(raw.stereoWidth, 0, 200, 100);
+    if (sw !== 100) {
+      sanitized.stereoWidth = sw;
+    }
+  }
+  if (typeof raw.formantShift === 'number' && Number.isFinite(raw.formantShift)) {
+    const fs = clampRange(raw.formantShift, -100, 100, 0);
+    if (fs !== 0) {
+      sanitized.formantShift = fs;
+    }
+  }
+
+  return sanitized;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -155,6 +174,8 @@ export function encodeShareablePreset(
     reverbDecay: params.reverbDecay,
     eqEnabled: params.eqEnabled,
     eqBands: params.eqBands,
+    stereoWidth: params.stereoWidth,
+    formantShift: params.formantShift,
   });
 
   const payload: SharePayloadV1 = {
@@ -171,6 +192,12 @@ export function encodeShareablePreset(
     ee: safeParams.eqEnabled,
     eq: safeParams.eqBands,
   };
+  if (safeParams.stereoWidth !== undefined) {
+    payload.sw = safeParams.stereoWidth;
+  }
+  if (safeParams.formantShift !== undefined) {
+    payload.fs = safeParams.formantShift;
+  }
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
   return `${TOKEN_PREFIX}${bytesToBase64Url(jsonBytes)}`;
@@ -235,6 +262,8 @@ export function decodeShareablePreset(
       reverbDecay: record.rd,
       eqEnabled: record.ee,
       eqBands: record.eq,
+      stereoWidth: record.sw,
+      formantShift: record.fs,
     }),
   };
 }

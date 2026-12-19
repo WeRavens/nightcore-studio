@@ -12,6 +12,13 @@ const MIN_REVERB_MIX = 0;
 const MAX_REVERB_MIX = 100;
 const MIN_REVERB_DECAY = 1.5;
 const MAX_REVERB_DECAY = 3.8;
+const MIN_STEREO_WIDTH = 0;
+const MAX_STEREO_WIDTH = 200;
+const MIN_FORMANT_SHIFT = -100;
+const MAX_FORMANT_SHIFT = 100;
+const FORMANT_LOW_HZ = 280;
+const FORMANT_MID_HZ = 2600;
+const FORMANT_HIGH_HZ = 5200;
 const LIMITER_THRESHOLD_DB = -1.5;
 const LIMITER_KNEE = 6;
 const LIMITER_RATIO = 12;
@@ -26,6 +33,9 @@ export interface AudioEffectChain {
   input: GainNode;
   bassFilter: BiquadFilterNode;
   trebleFilter: BiquadFilterNode;
+  formantLow: BiquadFilterNode;
+  formantMid: BiquadFilterNode;
+  formantHigh: BiquadFilterNode;
   eqFilters: [
     BiquadFilterNode,
     BiquadFilterNode,
@@ -33,12 +43,18 @@ export interface AudioEffectChain {
     BiquadFilterNode,
     BiquadFilterNode,
   ];
+  msLL: GainNode | null;
+  msLR: GainNode | null;
+  msRL: GainNode | null;
+  msRR: GainNode | null;
   dryGain: GainNode;
   wetGain: GainNode;
   convolver: ConvolverNode;
   masterGain: GainNode;
   limiter: DynamicsCompressorNode;
   analyser: AnalyserNode | null;
+  leftAnalyser: AnalyserNode | null;
+  rightAnalyser: AnalyserNode | null;
   output: AudioNode;
   lastReverbDecay: number | null;
 }
@@ -124,6 +140,23 @@ export function createEffectChain(
   trebleFilter.frequency.value = TREBLE_FREQUENCY_HZ;
   trebleFilter.gain.value = 0;
 
+  const formantLow = ctx.createBiquadFilter();
+  formantLow.type = 'peaking';
+  formantLow.frequency.value = FORMANT_LOW_HZ;
+  formantLow.Q.value = 1.1;
+  formantLow.gain.value = 0;
+
+  const formantMid = ctx.createBiquadFilter();
+  formantMid.type = 'peaking';
+  formantMid.frequency.value = FORMANT_MID_HZ;
+  formantMid.Q.value = 1.2;
+  formantMid.gain.value = 0;
+
+  const formantHigh = ctx.createBiquadFilter();
+  formantHigh.type = 'highshelf';
+  formantHigh.frequency.value = FORMANT_HIGH_HZ;
+  formantHigh.gain.value = 0;
+
   const eqFilters = DEFAULT_EQ_FREQUENCIES.map((freq) => {
     const filter = ctx.createBiquadFilter();
     filter.type = 'peaking';
@@ -163,18 +196,55 @@ export function createEffectChain(
     analyser.smoothingTimeConstant = ANALYSER_SMOOTHING;
   }
 
-  // Wire signal graph: Input -> Bass -> Treble -> 5-band EQ -> Dry/Wet -> Master -> Limiter -> Analyser
+  // Wire signal graph: Input -> Bass -> Treble -> Formant -> 5-band EQ -> [Mid/Side] -> Dry/Wet -> Master -> Limiter -> [Analyser + L/R Meters]
   input.connect(bassFilter);
   bassFilter.connect(trebleFilter);
-  trebleFilter.connect(eqFilters[0]);
+  trebleFilter.connect(formantLow);
+  formantLow.connect(formantMid);
+  formantMid.connect(formantHigh);
+  formantHigh.connect(eqFilters[0]);
   eqFilters[0].connect(eqFilters[1]);
   eqFilters[1].connect(eqFilters[2]);
   eqFilters[2].connect(eqFilters[3]);
   eqFilters[3].connect(eqFilters[4]);
 
   const postEq = eqFilters[4];
-  postEq.connect(dryGain);
-  postEq.connect(convolver);
+  let msLL: GainNode | null = null;
+  let msLR: GainNode | null = null;
+  let msRL: GainNode | null = null;
+  let msRR: GainNode | null = null;
+
+  const hasSplitterMerger =
+    typeof ctx.createChannelSplitter === 'function' &&
+    typeof ctx.createChannelMerger === 'function';
+
+  let reverbFeed: AudioNode = postEq;
+  if (hasSplitterMerger) {
+    const splitter = ctx.createChannelSplitter(2);
+    const merger = ctx.createChannelMerger(2);
+    msLL = ctx.createGain();
+    msLR = ctx.createGain();
+    msRL = ctx.createGain();
+    msRR = ctx.createGain();
+    msLL.gain.value = 1;
+    msRR.gain.value = 1;
+    msLR.gain.value = 0;
+    msRL.gain.value = 0;
+
+    postEq.connect(splitter);
+    splitter.connect(msLL, 0);
+    splitter.connect(msLR, 0);
+    splitter.connect(msRL, 1);
+    splitter.connect(msRR, 1);
+    msLL.connect(merger, 0, 0);
+    msRL.connect(merger, 0, 0);
+    msLR.connect(merger, 0, 1);
+    msRR.connect(merger, 0, 1);
+    reverbFeed = merger;
+  }
+
+  reverbFeed.connect(dryGain);
+  reverbFeed.connect(convolver);
   convolver.connect(wetGain);
 
   dryGain.connect(masterGain);
@@ -182,9 +252,23 @@ export function createEffectChain(
   masterGain.connect(limiter);
 
   let output: AudioNode = limiter;
+  let leftAnalyser: AnalyserNode | null = null;
+  let rightAnalyser: AnalyserNode | null = null;
   if (analyser) {
     limiter.connect(analyser);
     output = analyser;
+    if (hasSplitterMerger) {
+      const meterSplitter = ctx.createChannelSplitter(2);
+      leftAnalyser = ctx.createAnalyser();
+      rightAnalyser = ctx.createAnalyser();
+      leftAnalyser.fftSize = 1024;
+      rightAnalyser.fftSize = 1024;
+      leftAnalyser.smoothingTimeConstant = 0.6;
+      rightAnalyser.smoothingTimeConstant = 0.6;
+      limiter.connect(meterSplitter);
+      meterSplitter.connect(leftAnalyser, 0);
+      meterSplitter.connect(rightAnalyser, 1);
+    }
   }
 
   return {
@@ -192,13 +276,22 @@ export function createEffectChain(
     input,
     bassFilter,
     trebleFilter,
+    formantLow,
+    formantMid,
+    formantHigh,
     eqFilters,
+    msLL,
+    msLR,
+    msRL,
+    msRR,
     dryGain,
     wetGain,
     convolver,
     masterGain,
     limiter,
     analyser,
+    leftAnalyser,
+    rightAnalyser,
     output,
     lastReverbDecay: null,
   };
@@ -250,4 +343,29 @@ export function applyParamsToChain(
 
   const volumeGain = clampRange(params.volume, MIN_VOLUME_PERCENT, MAX_VOLUME_PERCENT, 100) / 100;
   setAudioParam(chain.masterGain.gain, volumeGain, currentTime);
+
+  // Vocal Formant contour shaper (-100 Deep .. 0 Natural .. +100 Bright)
+  const formantNorm = isOriginalBypass
+    ? 0
+    : clampRange(params.formantShift ?? 0, MIN_FORMANT_SHIFT, MAX_FORMANT_SHIFT, 0) / 100;
+  const formantLowDb = (formantNorm >= 0 ? -4.0 * formantNorm : -5.0 * formantNorm) || 0;
+  const formantMidDb = 5.0 * formantNorm || 0;
+  const formantHighDb = (formantNorm >= 0 ? 3.5 * formantNorm : 3.0 * formantNorm) || 0;
+
+  setAudioParam(chain.formantLow.gain, formantLowDb, currentTime);
+  setAudioParam(chain.formantMid.gain, formantMidDb, currentTime);
+  setAudioParam(chain.formantHigh.gain, formantHighDb, currentTime);
+
+  // Mid/Side Stereo Widener matrix (0% Mono .. 100% Stereo .. 200% Wide)
+  if (chain.msLL && chain.msLR && chain.msRL && chain.msRR) {
+    const widthNorm = isOriginalBypass
+      ? 1
+      : clampRange(params.stereoWidth ?? 100, MIN_STEREO_WIDTH, MAX_STEREO_WIDTH, 100) / 100;
+    const sameGain = (1 + widthNorm) * 0.5;
+    const crossGain = (1 - widthNorm) * 0.5;
+    setAudioParam(chain.msLL.gain, sameGain, currentTime);
+    setAudioParam(chain.msRR.gain, sameGain, currentTime);
+    setAudioParam(chain.msLR.gain, crossGain, currentTime);
+    setAudioParam(chain.msRL.gain, crossGain, currentTime);
+  }
 }

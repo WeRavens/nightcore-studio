@@ -71,6 +71,8 @@ export interface EditorParams {
   reverbDecay: number;
   eqEnabled: boolean;
   eqBands: [number, number, number, number, number];
+  stereoWidth?: number;
+  formantShift?: number;
   activePresetId: string | null;
 }
 
