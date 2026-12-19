@@ -126,6 +126,12 @@ export function EditorView() {
         event.preventDefault();
         const audio = useAudioStore.getState();
         audio.setLoop(!audio.isLooping);
+      } else if (event.key === '[') {
+        event.preventDefault();
+        useAudioStore.getState().setLoopMarkerA();
+      } else if (event.key === ']') {
+        event.preventDefault();
+        useAudioStore.getState().setLoopMarkerB();
       } else if (lower === 'f') {
         event.preventDefault();
         const ui = useUiStore.getState();

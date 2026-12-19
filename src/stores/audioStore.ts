@@ -7,9 +7,11 @@ import { clampSourceTime } from '../audio/math';
 import { clampManualBpm } from '../audio/tapTempo';
 import { extractWaveformPeaks } from '../audio/waveformPeaks';
 import { encodeWav16Bit } from '../export/wavEncoder';
+import type { LoopRegion } from '../types/studio';
 import { useEditorStore } from './editorStore';
 
 const WAVEFORM_BAR_COUNT = 200;
+const MIN_LOOP_SPAN_SECONDS = 0.25;
 
 export interface AudioState {
   buffer: AudioBuffer | null;
@@ -25,6 +27,8 @@ export interface AudioState {
   isBpmManual: boolean;
   isPlaying: boolean;
   isLooping: boolean;
+  loopRegion: LoopRegion | null;
+  loopMarkerA: number | null;
   currentTime: number;
   peaks: Float32Array;
   loadAudioFile: (file: File | Blob, fileName?: string) => Promise<void>;
@@ -43,6 +47,10 @@ export interface AudioState {
   pause: () => void;
   seek: (timeSeconds: number) => void;
   setLoop: (loop: boolean) => void;
+  setLoopMarkerA: (timeSeconds?: number) => void;
+  setLoopMarkerB: (timeSeconds?: number) => void;
+  setLoopRegion: (region: LoopRegion | null) => void;
+  clearLoopRegion: () => void;
   reset: () => void;
 }
 
@@ -258,6 +266,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       isBufferModified: options.isBufferModified,
       duration,
       isPlaying: false,
+      loopRegion: null,
+      loopMarkerA: null,
       currentTime: 0,
       peaks,
       ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
@@ -337,6 +347,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     isBpmManual: false,
     isPlaying: false,
     isLooping: false,
+    loopRegion: null,
+    loopMarkerA: null,
     currentTime: 0,
     peaks: new Float32Array(0),
 
@@ -387,6 +399,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
           isBpmDetecting: false,
           isBpmManual: false,
           isPlaying: false,
+          loopRegion: null,
+          loopMarkerA: null,
           currentTime: 0,
           peaks: new Float32Array(0),
         });
@@ -510,6 +524,69 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       set({ isLooping: nextLoop });
     },
 
+    setLoopMarkerA: (timeSeconds) => {
+      const { duration, currentTime, loopRegion } = get();
+      if (duration <= MIN_LOOP_SPAN_SECONDS) {
+        return;
+      }
+      const a = clampSourceTime(timeSeconds ?? currentTime, duration);
+      if (loopRegion && loopRegion.endSec - a >= MIN_LOOP_SPAN_SECONDS) {
+        const nextRegion: LoopRegion = { startSec: a, endSec: loopRegion.endSec };
+        getAudioEngine().setLoopRegion(nextRegion);
+        set({ loopMarkerA: a, loopRegion: nextRegion });
+      } else {
+        getAudioEngine().setLoopRegion(null);
+        set({ loopMarkerA: a, loopRegion: null });
+      }
+    },
+
+    setLoopMarkerB: (timeSeconds) => {
+      const { duration, currentTime, loopMarkerA, loopRegion } = get();
+      if (duration <= MIN_LOOP_SPAN_SECONDS) {
+        return;
+      }
+      const b = clampSourceTime(timeSeconds ?? currentTime, duration);
+      const anchorA = loopMarkerA ?? loopRegion?.startSec ?? 0;
+      const startSec = Math.min(anchorA, b);
+      const endSec = Math.max(anchorA, b);
+      if (endSec - startSec < MIN_LOOP_SPAN_SECONDS) {
+        return;
+      }
+      const nextRegion: LoopRegion = { startSec, endSec };
+      const engine = getAudioEngine();
+      engine.setLoop(true);
+      engine.setLoopRegion(nextRegion);
+      set({
+        loopMarkerA: startSec,
+        loopRegion: nextRegion,
+        isLooping: true,
+      });
+    },
+
+    setLoopRegion: (region) => {
+      const { duration } = get();
+      if (!region || duration <= MIN_LOOP_SPAN_SECONDS) {
+        getAudioEngine().setLoopRegion(null);
+        set({ loopRegion: null, loopMarkerA: null });
+        return;
+      }
+      const startSec = clampSourceTime(Math.min(region.startSec, region.endSec), duration);
+      const endSec = clampSourceTime(Math.max(region.startSec, region.endSec), duration);
+      if (endSec - startSec < MIN_LOOP_SPAN_SECONDS) {
+        getAudioEngine().setLoopRegion(null);
+        set({ loopRegion: null, loopMarkerA: null });
+        return;
+      }
+      const nextRegion: LoopRegion = { startSec, endSec };
+      getAudioEngine().setLoopRegion(nextRegion);
+      set({ loopRegion: nextRegion, loopMarkerA: startSec });
+    },
+
+    clearLoopRegion: () => {
+      getAudioEngine().setLoopRegion(null);
+      set({ loopRegion: null, loopMarkerA: null });
+    },
+
     reset: () => {
       loadGeneration++;
       terminateActiveBpmWorker();
@@ -533,6 +610,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         isBpmManual: false,
         isPlaying: false,
         isLooping: false,
+        loopRegion: null,
+        loopMarkerA: null,
         currentTime: 0,
         peaks: new Float32Array(0),
       });

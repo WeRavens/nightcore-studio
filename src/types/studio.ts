@@ -32,6 +32,11 @@ export interface LyricCue {
   text: string;
 }
 
+export interface LoopRegion {
+  startSec: number;
+  endSec: number;
+}
+
 export type AudioExportFormat = 'mp3' | 'wav' | 'flac';
 
 export type SampleRateOption = 44100 | 48000;
