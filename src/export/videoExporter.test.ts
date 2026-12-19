@@ -868,4 +868,38 @@ describe('videoCapabilities & videoExporter', () => {
     expect(maxVideoQueueSeenDuringEncode).toBeLessThan(8);
     expect(maxAudioQueueSeenDuringEncode).toBeLessThan(32);
   });
+
+  it('exports an MP4 cleanly with sparks particle effect and synced lyricsText on WebCodecs', async () => {
+    const mockCtx = createMockCanvasContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => mockCtx);
+    const mocks = installWebCodecsMocks();
+    const rendered = createMockAudioBuffer(44100, 17640); // 0.4s -> 12 frames @ 30fps
+    vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
+
+    const result = await exportMusicVideo({
+      buffer: createMockAudioBuffer(44100, 17640),
+      params: { ...makeParams(), speed: 1.0 },
+      visualizerConfig: makeVisualizerConfig({ mode: 'bars', colorScheme: 'dual-glow' }),
+      videoConfig: makeVideoConfig({
+        aspectRatio: '16:9',
+        resolution: '720p',
+        fps: 30,
+        particleEffect: 'sparks',
+        particleIntensity: 75,
+        lyricsText: '[00:00.20]Hello Nightcore',
+        lyricsSyncToSpeed: true,
+        lyricsPosition: 'bottom',
+      }),
+      sampleRate: 44100,
+    });
+
+    expect(result.format).toBe('mp4');
+    expect(result.width).toBe(1280);
+    expect(result.height).toBe(720);
+    expect(result.blob.size).toBeGreaterThan(0);
+    expect(mocks.videoFramesCreated.length).toBe(12);
+    const fillTextMock = mockCtx.fillText as ReturnType<typeof vi.fn>;
+    const drewLyric = fillTextMock.mock.calls.some((args) => args[0] === 'Hello Nightcore');
+    expect(drewLyric).toBe(true);
+  });
 });

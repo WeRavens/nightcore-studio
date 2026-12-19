@@ -1,10 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { getAudioEngine } from '../../audio/hybridAudioEngine';
 import { useAudioStore } from '../../stores/audioStore';
+import { useEditorStore } from '../../stores/editorStore';
 import { useVisualizerStore } from '../../stores/visualizerStore';
-import type { VideoAspectRatio } from '../../types/studio';
+import type { LyricCue, ParticleEffect, VideoAspectRatio } from '../../types/studio';
+import { getActiveLyric } from '../../video/lyricsParser';
 import {
   VisualizerRenderer,
+  type ActiveLyricOverlay,
+  type LyricsPosition,
   type VideoTextPosition,
 } from '../../visualizer/visualizerRenderer';
 
@@ -14,6 +18,12 @@ export interface VisualizerCanvasProps {
   subtitle?: string;
   textPosition?: VideoTextPosition;
   aspectRatio?: VideoAspectRatio;
+  particleEffect?: ParticleEffect;
+  particleIntensity?: number;
+  lyricsCues?: readonly LyricCue[];
+  lyricsSyncToSpeed?: boolean;
+  lyricsOffsetSec?: number;
+  lyricsPosition?: LyricsPosition;
 }
 
 /**
@@ -26,9 +36,17 @@ export function VisualizerCanvas({
   subtitle,
   textPosition,
   aspectRatio,
+  particleEffect,
+  particleIntensity,
+  lyricsCues,
+  lyricsSyncToSpeed,
+  lyricsOffsetSec,
+  lyricsPosition,
 }: VisualizerCanvasProps) {
   const config = useVisualizerStore((state) => state.config);
   const isPlaying = useAudioStore((state) => state.isPlaying);
+  const abMode = useEditorStore((state) => state.abMode);
+  const speed = useEditorStore((state) => state.params.speed);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -43,16 +61,32 @@ export function VisualizerCanvas({
   const latestRef = useRef({
     config,
     isPlaying,
+    abMode,
+    speed,
     title,
     subtitle,
     textPosition,
+    particleEffect,
+    particleIntensity,
+    lyricsCues,
+    lyricsSyncToSpeed,
+    lyricsOffsetSec,
+    lyricsPosition,
   });
   latestRef.current = {
     config,
     isPlaying,
+    abMode,
+    speed,
     title,
     subtitle,
     textPosition,
+    particleEffect,
+    particleIntensity,
+    lyricsCues,
+    lyricsSyncToSpeed,
+    lyricsOffsetSec,
+    lyricsPosition,
   };
 
   // Load cover artwork whenever artworkUrl changes without reallocating per frame.
@@ -150,14 +184,41 @@ export function VisualizerCanvas({
       const {
         config: currentConfig,
         isPlaying: playing,
+        abMode: currentAbMode,
+        speed: currentSpeed,
         title: currentTitle,
         subtitle: currentSubtitle,
         textPosition: currentTextPosition,
+        particleEffect: currentParticleEffect,
+        particleIntensity: currentParticleIntensity,
+        lyricsCues: currentLyricsCues,
+        lyricsSyncToSpeed: currentLyricsSyncToSpeed,
+        lyricsOffsetSec: currentLyricsOffsetSec,
+        lyricsPosition: currentLyricsPosition,
       } = latestRef.current;
 
       const engine = getAudioEngine();
       const frequencyData = engine.getFrequencyData();
       const timeDomainData = engine.getTimeDomainData();
+
+      let activeLyric: ActiveLyricOverlay | null = null;
+      if (currentLyricsCues && currentLyricsCues.length > 0) {
+        const sourceTimeSec = engine.getSourceTimeSeconds();
+        const activeSpeed = currentAbMode === 'A' ? 1.0 : currentSpeed;
+        const transformedTimeSec = activeSpeed > 0 ? sourceTimeSec / activeSpeed : sourceTimeSec;
+        const lyricResult = getActiveLyric(currentLyricsCues, transformedTimeSec, {
+          speed: activeSpeed,
+          syncToSpeed: currentLyricsSyncToSpeed ?? true,
+          offsetSec: currentLyricsOffsetSec ?? 0,
+        });
+        activeLyric = lyricResult.current
+          ? {
+              currentText: lyricResult.current.text,
+              nextText: lyricResult.next?.text,
+              progress: lyricResult.progress,
+            }
+          : null;
+      }
 
       if (typeof ctx.setTransform === 'function') {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -175,6 +236,10 @@ export function VisualizerCanvas({
         subtitle: currentSubtitle,
         textPosition: currentTextPosition,
         isPlaying: playing,
+        particleEffect: currentParticleEffect,
+        particleIntensity: currentParticleIntensity,
+        activeLyric,
+        lyricsPosition: currentLyricsPosition,
       });
 
       if (typeof requestAnimationFrame === 'function') {

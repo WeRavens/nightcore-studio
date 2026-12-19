@@ -1,13 +1,19 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { computeFrameSpectrumAndWave } from '../audio/fft';
+import { clampSpeed } from '../audio/math';
 import { renderTransformedAudio } from '../audio/offlineRenderer';
 import type {
   EditorParams,
+  LyricCue,
   SampleRateOption,
   VideoConfig,
   VisualizerConfig,
 } from '../types/studio';
-import { VisualizerRenderer } from '../visualizer/visualizerRenderer';
+import { getActiveLyric, parseLyrics } from '../video/lyricsParser';
+import {
+  VisualizerRenderer,
+  type ActiveLyricOverlay,
+} from '../visualizer/visualizerRenderer';
 import {
   computeVideoBitrate,
   getVideoDimensions,
@@ -340,6 +346,30 @@ async function raceWithAbort<T>(
   });
 }
 
+function resolveActiveLyricOverlay(
+  cues: readonly LyricCue[],
+  frameTimeSec: number,
+  effectiveSpeed: number,
+  videoConfig: VideoConfig,
+): ActiveLyricOverlay | null {
+  if (cues.length === 0) {
+    return null;
+  }
+  const lyricRes = getActiveLyric(cues, frameTimeSec, {
+    speed: effectiveSpeed,
+    syncToSpeed: videoConfig.lyricsSyncToSpeed ?? true,
+    offsetSec: videoConfig.lyricsOffsetSec ?? 0,
+  });
+  if (!lyricRes.current) {
+    return null;
+  }
+  return {
+    currentText: lyricRes.current.text,
+    nextText: lyricRes.next?.text,
+    progress: lyricRes.progress,
+  };
+}
+
 async function exportWithWebCodecs(
   renderedBuffer: AudioBuffer,
   configs: WebCodecsExportConfigs,
@@ -428,6 +458,8 @@ async function exportWithWebCodecs(
     const durationSec = renderedBuffer.length / sampleRate;
     const totalFrames = Math.max(1, Math.ceil(durationSec * fps));
     const renderer = new VisualizerRenderer();
+    const parsedLyrics = videoConfig.lyricsText ? parseLyrics(videoConfig.lyricsText) : [];
+    const effectiveSpeed = clampSpeed(options.params.speed);
 
     for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
       throwIfAborted(signal);
@@ -449,6 +481,12 @@ async function exportWithWebCodecs(
         sampleRate,
         timeSeconds,
       );
+      const activeLyric = resolveActiveLyricOverlay(
+        parsedLyrics,
+        timeSeconds,
+        effectiveSpeed,
+        videoConfig,
+      );
 
       renderer.renderFrame(ctx, {
         width,
@@ -462,6 +500,10 @@ async function exportWithWebCodecs(
         subtitle: videoConfig.subtitle,
         textPosition: videoConfig.textPosition,
         isPlaying: true,
+        particleEffect: videoConfig.particleEffect,
+        particleIntensity: videoConfig.particleIntensity,
+        activeLyric,
+        lyricsPosition: videoConfig.lyricsPosition,
       });
 
       const timestampUs = Math.round((frameIndex * 1_000_000) / fps);
@@ -632,6 +674,8 @@ async function exportWithMediaRecorder(
   const sampleRate = renderedBuffer.sampleRate;
   const durationSec = Math.max(0.01, renderedBuffer.length / sampleRate);
   const renderer = new VisualizerRenderer();
+  const parsedLyrics = videoConfig.lyricsText ? parseLyrics(videoConfig.lyricsText) : [];
+  const effectiveSpeed = clampSpeed(options.params.speed);
 
   const drawAtTime = (timeSec: number) => {
     const clampedTime = Math.min(durationSec, Math.max(0, timeSec));
@@ -640,6 +684,12 @@ async function exportWithMediaRecorder(
       right,
       sampleRate,
       clampedTime,
+    );
+    const activeLyric = resolveActiveLyricOverlay(
+      parsedLyrics,
+      clampedTime,
+      effectiveSpeed,
+      videoConfig,
     );
     renderer.renderFrame(ctx, {
       width,
@@ -653,6 +703,10 @@ async function exportWithMediaRecorder(
       subtitle: videoConfig.subtitle,
       textPosition: videoConfig.textPosition,
       isPlaying: true,
+      particleEffect: videoConfig.particleEffect,
+      particleIntensity: videoConfig.particleIntensity,
+      activeLyric,
+      lyricsPosition: videoConfig.lyricsPosition,
     });
   };
 
