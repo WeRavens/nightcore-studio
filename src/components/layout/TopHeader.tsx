@@ -13,6 +13,7 @@ import {
   Pencil,
   Save,
 } from 'lucide-react';
+import { transposeMusicalKey } from '../../audio/keyDetector';
 import { computeTransformedBpm } from '../../audio/math';
 import { useAudioStore } from '../../stores/audioStore';
 import { useEditorStore } from '../../stores/editorStore';
@@ -44,9 +45,11 @@ export function TopHeader({
   const audioBlob = useAudioStore((state) => state.audioBlob);
   const fileName = useAudioStore((state) => state.fileName);
   const originalBpm = useAudioStore((state) => state.originalBpm);
+  const originalKey = useAudioStore((state) => state.originalKey);
   const isBpmDetecting = useAudioStore((state) => state.isBpmDetecting);
 
   const speed = useEditorStore((state) => state.params.speed);
+  const pitchSemitones = useEditorStore((state) => state.params.pitchSemitones);
   const abMode = useEditorStore((state) => state.abMode);
   const toggleABMode = useEditorStore((state) => state.toggleABMode);
 
@@ -104,6 +107,10 @@ export function TopHeader({
   };
 
   const transformedBpm = computeTransformedBpm(originalBpm, speed);
+  const transposedKey =
+    originalKey && abMode === 'B'
+      ? transposeMusicalKey(originalKey, pitchSemitones)
+      : null;
   const canSave = Boolean(buffer || audioBlob || projectId);
   const canExport = Boolean(buffer);
 
@@ -203,6 +210,36 @@ export function TopHeader({
             <span className="text-[#94A3B8]">-- BPM</span>
           )}
         </div>
+
+        {/* Key & Camelot Badge */}
+        {originalKey && (
+          <div
+            data-testid="header-key-badge"
+            title={
+              transposedKey && transposedKey.semitoneShift !== 0
+                ? `Musical Key: ${originalKey.label} (${originalKey.camelot}) → ${transposedKey.key.label} (${transposedKey.key.camelot})`
+                : `Musical Key: ${originalKey.label} (${originalKey.camelot})`
+            }
+            className="font-mono-tech hidden items-center gap-1 rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30] px-2.5 py-1.5 text-xs text-[#F1F5F9] md:inline-flex"
+          >
+            {transposedKey && transposedKey.semitoneShift !== 0 ? (
+              <span>
+                <span className="text-[#94A3B8]">{originalKey.shortLabel}</span>
+                <span className="mx-1 text-[#3B82F6]">→</span>
+                <span className="font-semibold text-[#22D3EE]">
+                  {transposedKey.key.shortLabel}
+                </span>
+                <span className="ml-1 text-[10px] text-[#94A3B8]">
+                  {transposedKey.key.camelot}
+                </span>
+              </span>
+            ) : (
+              <span className="font-semibold text-[#22D3EE]">
+                {originalKey.shortLabel} · {originalKey.camelot}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* A/B Comparison Toggle */}
         <button

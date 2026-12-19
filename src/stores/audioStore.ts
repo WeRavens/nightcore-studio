@@ -3,11 +3,12 @@ import { detectBpmFromPcm } from '../audio/bpmDetector';
 import type { BpmWorkerRequest, BpmWorkerResponse } from '../audio/bpmWorker';
 import { generateDemoTrackBuffer } from '../audio/demoTrackGenerator';
 import { getAudioEngine } from '../audio/hybridAudioEngine';
+import { detectMusicalKeyFromPcm } from '../audio/keyDetector';
 import { clampSourceTime } from '../audio/math';
 import { clampManualBpm } from '../audio/tapTempo';
 import { extractWaveformPeaks } from '../audio/waveformPeaks';
 import { encodeWav16Bit } from '../export/wavEncoder';
-import type { LoopRegion } from '../types/studio';
+import type { DetectedMusicalKey, LoopRegion } from '../types/studio';
 import { useEditorStore } from './editorStore';
 
 const WAVEFORM_BAR_COUNT = 200;
@@ -23,6 +24,8 @@ export interface AudioState {
   fileName: string | null;
   duration: number;
   originalBpm: number | null;
+  originalKey: DetectedMusicalKey | null;
+  originalDetectedKey: DetectedMusicalKey | null;
   isBpmDetecting: boolean;
   isBpmManual: boolean;
   isPlaying: boolean;
@@ -56,7 +59,7 @@ export interface AudioState {
 
 let loadGeneration = 0;
 let activeBpmWorker: Worker | null = null;
-let resolveActiveBpmWorker: ((bpm: number | null) => void) | null = null;
+let resolveActiveBpmWorker: ((result: BpmWorkerResponse) => void) | null = null;
 let rafHandle: number | null = null;
 
 function stopTimePolling(): void {
@@ -75,7 +78,7 @@ function terminateActiveBpmWorker(): void {
   resolveActiveBpmWorker = null;
   activeBpmWorker = null;
   if (settle) {
-    settle(null);
+    settle({ bpm: null, musicalKey: null });
   } else if (worker) {
     worker.terminate();
   }
@@ -135,29 +138,35 @@ function mixBufferToMono(buffer: AudioBuffer): Float32Array {
   return mono;
 }
 
-async function detectBpmWithWorkerOrFallback(
+async function detectBpmAndKeyWithWorkerOrFallback(
   monoSamples: Float32Array,
   sampleRate: number,
-): Promise<number | null> {
+): Promise<BpmWorkerResponse> {
   if (typeof Worker === 'undefined') {
-    return detectBpmFromPcm(monoSamples, sampleRate);
+    return {
+      bpm: detectBpmFromPcm(monoSamples, sampleRate),
+      musicalKey: detectMusicalKeyFromPcm(monoSamples, sampleRate),
+    };
   }
 
   terminateActiveBpmWorker();
 
-  return new Promise<number | null>((resolve) => {
+  return new Promise<BpmWorkerResponse>((resolve) => {
     let worker: Worker;
     try {
       worker = new Worker(new URL('../audio/bpmWorker.ts', import.meta.url), {
         type: 'module',
       });
     } catch {
-      resolve(detectBpmFromPcm(monoSamples, sampleRate));
+      resolve({
+        bpm: detectBpmFromPcm(monoSamples, sampleRate),
+        musicalKey: detectMusicalKeyFromPcm(monoSamples, sampleRate),
+      });
       return;
     }
 
     let settled = false;
-    const settle = (bpm: number | null) => {
+    const settle = (result: BpmWorkerResponse) => {
       if (settled) {
         return;
       }
@@ -169,14 +178,17 @@ async function detectBpmWithWorkerOrFallback(
       worker.onmessage = null;
       worker.onerror = null;
       worker.terminate();
-      resolve(bpm);
+      resolve(result);
     };
 
     activeBpmWorker = worker;
     resolveActiveBpmWorker = settle;
 
     worker.onmessage = (event: MessageEvent<BpmWorkerResponse>) => {
-      settle(event.data?.bpm ?? null);
+      settle({
+        bpm: event.data?.bpm ?? null,
+        musicalKey: event.data?.musicalKey ?? null,
+      });
     };
 
     worker.onerror = () => {
@@ -191,7 +203,10 @@ async function detectBpmWithWorkerOrFallback(
       worker.onmessage = null;
       worker.onerror = null;
       worker.terminate();
-      resolve(detectBpmFromPcm(monoSamples, sampleRate));
+      resolve({
+        bpm: detectBpmFromPcm(monoSamples, sampleRate),
+        musicalKey: detectMusicalKeyFromPcm(monoSamples, sampleRate),
+      });
     };
 
     const payload: BpmWorkerRequest = { monoSamples, sampleRate };
@@ -226,6 +241,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     originalBuffer?: AudioBuffer | null;
     originalAudioBlob?: Blob | null;
     originalDetectedBpm?: number | null;
+    knownKey?: DetectedMusicalKey | null;
     isBufferModified: boolean;
     knownBpm?: number | null;
     pauseBeforeLoad?: boolean;
@@ -281,36 +297,65 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     };
 
     const knownBpm = options.knownBpm ?? null;
+    const knownKey = options.knownKey ?? null;
     if (knownBpm !== null) {
       set({
         ...basePatch,
         originalBpm: knownBpm,
+        originalKey: knownKey,
+        originalDetectedKey: knownKey,
         isBpmDetecting: false,
         isBpmManual: false,
       });
+      if (knownKey === null && options.buffer.length >= 2048) {
+        const monoSamples = mixBufferToMono(options.buffer);
+        const detectedKey = detectMusicalKeyFromPcm(monoSamples, options.buffer.sampleRate);
+        if (gen === loadGeneration && detectedKey) {
+          set({
+            originalKey: detectedKey,
+            ...(!options.isBufferModified ? { originalDetectedKey: detectedKey } : {}),
+          });
+        }
+      }
       return;
     }
 
     set({
       ...basePatch,
       originalBpm: null,
+      originalKey: null,
+      originalDetectedKey: null,
       isBpmDetecting: true,
       isBpmManual: false,
     });
 
     const monoSamples = mixBufferToMono(options.buffer);
-    const detectedBpm = await detectBpmWithWorkerOrFallback(
-      monoSamples,
-      options.buffer.sampleRate,
-    );
-    if (gen !== loadGeneration || get().isBpmManual) {
+    const { bpm: detectedBpm, musicalKey: detectedKey } =
+      await detectBpmAndKeyWithWorkerOrFallback(
+        monoSamples,
+        options.buffer.sampleRate,
+      );
+    if (gen !== loadGeneration) {
+      return;
+    }
+
+    if (get().isBpmManual) {
+      if (detectedKey) {
+        set({
+          originalKey: detectedKey,
+          ...(!options.isBufferModified ? { originalDetectedKey: detectedKey } : {}),
+        });
+      }
       return;
     }
 
     set({
       originalBpm: detectedBpm,
+      originalKey: detectedKey,
       isBpmDetecting: false,
-      ...(!options.isBufferModified ? { originalDetectedBpm: detectedBpm } : {}),
+      ...(!options.isBufferModified
+        ? { originalDetectedBpm: detectedBpm, originalDetectedKey: detectedKey }
+        : {}),
     });
   };
 
@@ -343,6 +388,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     fileName: null,
     duration: 0,
     originalBpm: null,
+    originalKey: null,
+    originalDetectedKey: null,
     isBpmDetecting: false,
     isBpmManual: false,
     isPlaying: false,
@@ -396,6 +443,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
           fileName,
           duration: fallbackDuration,
           originalBpm: fallbackBpm,
+          originalKey: null,
+          originalDetectedKey: null,
           isBpmDetecting: false,
           isBpmManual: false,
           isPlaying: false,
@@ -430,7 +479,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     },
 
     restoreOriginalBuffer: async () => {
-      const { originalBuffer, originalAudioBlob, originalDetectedBpm } = get();
+      const { originalBuffer, originalAudioBlob, originalDetectedBpm, originalDetectedKey } = get();
       if (!originalBuffer) {
         return;
       }
@@ -442,6 +491,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         audioBlob,
         isBufferModified: false,
         knownBpm: originalDetectedBpm,
+        knownKey: originalDetectedKey,
         pauseBeforeLoad: true,
       });
     },
@@ -611,6 +661,8 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         fileName: null,
         duration: 0,
         originalBpm: null,
+        originalKey: null,
+        originalDetectedKey: null,
         isBpmDetecting: false,
         isBpmManual: false,
         isPlaying: false,

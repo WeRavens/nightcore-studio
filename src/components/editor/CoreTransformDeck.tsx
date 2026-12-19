@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Activity, Link2, Redo2, RotateCcw, Undo2, Unlink2, Zap } from 'lucide-react';
+import { transposeMusicalKey } from '../../audio/keyDetector';
 import {
   computeTransformedBpm,
   recommendNightcoreSpeed,
@@ -36,6 +37,7 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
   const redo = useEditorStore((state) => state.redo);
 
   const originalBpm = useAudioStore((state) => state.originalBpm);
+  const originalKey = useAudioStore((state) => state.originalKey);
   const originalDetectedBpm = useAudioStore((state) => state.originalDetectedBpm);
   const isBpmDetecting = useAudioStore((state) => state.isBpmDetecting);
   const isBpmManual = useAudioStore((state) => state.isBpmManual);
@@ -64,6 +66,9 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
   const canDoubleBpm = originalBpm !== null && Math.round(originalBpm * 2) <= MAX_MANUAL_BPM;
 
   const transformedBpm = computeTransformedBpm(originalBpm, params.speed);
+  const transposedKey = originalKey
+    ? transposeMusicalKey(originalKey, params.pitchSemitones)
+    : null;
   const recommendedSpeed = recommendNightcoreSpeed(originalBpm);
   const recommendedBpm = computeTransformedBpm(originalBpm, recommendedSpeed);
 
@@ -199,6 +204,31 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
                 </span>
               )}
             </div>
+            {originalKey && transposedKey && (
+              <div
+                data-testid="core-key-readout"
+                className="font-mono-tech text-[11px] text-[#94A3B8]"
+              >
+                Key:{' '}
+                <span className="text-[#F1F5F9]">
+                  {originalKey.shortLabel} ({originalKey.camelot})
+                </span>
+                {transposedKey.semitoneShift !== 0 && (
+                  <>
+                    <span className="mx-1 text-[#3B82F6]">→</span>
+                    <span className="font-semibold text-[#22D3EE]">
+                      {transposedKey.key.shortLabel} ({transposedKey.key.camelot})
+                    </span>
+                  </>
+                )}
+                {transposedKey.centsRemainder !== 0 && (
+                  <span className="ml-1 text-[10px] text-[#94A3B8]">
+                    {transposedKey.centsRemainder > 0 ? '+' : ''}
+                    {transposedKey.centsRemainder}¢
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <button
