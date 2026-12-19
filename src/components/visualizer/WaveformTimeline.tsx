@@ -6,13 +6,14 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { Pause, Play, Repeat, RotateCcw, RotateCw, X } from 'lucide-react';
+import { Pause, Play, Repeat, RotateCcw, RotateCw, SkipBack, SkipForward, X } from 'lucide-react';
 import {
   clampSourceTime,
   computeTransformedDuration,
   formatTimecode,
 } from '../../audio/math';
 import { useAudioStore } from '../../stores/audioStore';
+import { useDeviceMusicStore } from '../../stores/deviceMusicStore';
 import { useEditorStore } from '../../stores/editorStore';
 
 export interface WaveformTimelineProps {
@@ -56,6 +57,12 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
 
   const speed = useEditorStore((state) => state.params.speed);
   const abMode = useEditorStore((state) => state.abMode);
+
+  const deviceTracksCount = useDeviceMusicStore((state) => state.tracks.length);
+  const activeDeviceTrackId = useDeviceMusicStore((state) => state.activeTrackId);
+  const playPrevDeviceTrack = useDeviceMusicStore((state) => state.playPrevTrack);
+  const playNextDeviceTrack = useDeviceMusicStore((state) => state.playNextTrack);
+  const hasDeviceQueue = deviceTracksCount > 1 && Boolean(activeDeviceTrackId);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -418,6 +425,18 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
             <span className="font-mono-tech">-5s</span>
           </button>
 
+          {hasDeviceQueue && (
+            <button
+              type="button"
+              onClick={() => void playPrevDeviceTrack()}
+              aria-label="Previous device track"
+              title="Previous track"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#F1F5F9] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE]"
+            >
+              <SkipBack className="h-3.5 w-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void togglePlay()}
@@ -432,6 +451,18 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
               <Play className="h-4 w-4 translate-x-[1px] fill-current" />
             )}
           </button>
+
+          {hasDeviceQueue && (
+            <button
+              type="button"
+              onClick={() => void playNextDeviceTrack()}
+              aria-label="Next device track"
+              title="Next track"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#F1F5F9] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE]"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           <button
             type="button"

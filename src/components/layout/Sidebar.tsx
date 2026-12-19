@@ -4,6 +4,7 @@ import {
   Film,
   FolderOpen,
   HardDrive,
+  Headphones,
   LayoutDashboard,
   Sliders,
   Sparkles,
@@ -12,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { isCapacitorNative, isTauriRuntime, openExternalUrl } from '../../platform/nativeBridge';
+import { useDeviceMusicStore } from '../../stores/deviceMusicStore';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { NavRoute } from '../../types/studio';
@@ -32,6 +34,7 @@ interface NavItemConfig {
 
 const NAV_ITEMS: ReadonlyArray<NavItemConfig> = [
   { route: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { route: 'device-music', label: 'Device Music', icon: Headphones },
   { route: 'editor', label: 'Nightcore Editor', icon: Sliders },
   { route: 'video-maker', label: 'Video Maker', icon: Film },
   { route: 'projects', label: 'My Projects', icon: FolderOpen },
@@ -54,6 +57,7 @@ export function Sidebar({
   const storageUsage = useLibraryStore((state) => state.storageUsage);
   const projectsCount = useLibraryStore((state) => state.projects.length);
   const libraryCount = useLibraryStore((state) => state.libraryItems.length);
+  const deviceTracksCount = useDeviceMusicStore((state) => state.tracks.length);
 
   const { usedBytes, quotaBytes } = storageUsage;
   const isNative = isTauriRuntime() || isCapacitorNative();
@@ -128,7 +132,9 @@ export function Sidebar({
                 ? projectsCount
                 : item.route === 'library'
                   ? libraryCount
-                  : 0;
+                  : item.route === 'device-music'
+                    ? deviceTracksCount
+                    : 0;
 
             return (
               <button

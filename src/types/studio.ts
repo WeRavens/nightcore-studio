@@ -2,6 +2,7 @@ export const DEFAULT_EQ_FREQUENCIES = [60, 250, 1000, 4000, 12000] as const;
 
 export type NavRoute =
   | 'dashboard'
+  | 'device-music'
   | 'editor'
   | 'video-maker'
   | 'projects'

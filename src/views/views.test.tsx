@@ -104,7 +104,7 @@ describe('Studio Shell & Non-Editor Views', () => {
   });
 
   describe('Sidebar, TopHeader & StudioShell', () => {
-    it('Sidebar renders all 7 navigation items including active Audio Tools without Soon badge and storage meter', () => {
+    it('Sidebar renders all 8 navigation items including Device Music and active Audio Tools without Soon badge and storage meter', () => {
       useLibraryStore.setState({
         storageUsage: {
           usedBytes: 50 * 1024 * 1024,
@@ -116,6 +116,7 @@ describe('Studio Shell & Non-Editor Views', () => {
 
       const navLabels = [
         'Dashboard',
+        'Device Music',
         'Nightcore Editor',
         'Video Maker',
         'My Projects',

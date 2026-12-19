@@ -280,7 +280,7 @@ export async function exportWorkspaceBackupBlob(): Promise<Blob> {
 
   const manifest: WorkspaceBackupManifest = {
     schemaVersion: WORKSPACE_BACKUP_SCHEMA_VERSION,
-    appVersion: '2.1.0',
+    appVersion: '2.2.0',
     exportedAt: Date.now(),
     projects,
     customPresets,

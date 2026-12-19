@@ -7,6 +7,8 @@ import { SharedPresetBanner } from './components/common/SharedPresetBanner';
 import { ToastContainer } from './components/common/ToastContainer';
 import { StudioShell } from './components/layout/StudioShell';
 import { initMobileLifecycle } from './platform/mobileLifecycle';
+import { registerTrackEndedListener } from './stores/audioStore';
+import { useDeviceMusicStore } from './stores/deviceMusicStore';
 import { useEditorStore } from './stores/editorStore';
 import { useLibraryStore } from './stores/libraryStore';
 import { useUiStore } from './stores/uiStore';
@@ -14,6 +16,9 @@ import type { NavRoute } from './types/studio';
 import { DashboardView } from './views/DashboardView';
 import { EditorView } from './views/EditorView';
 
+const DeviceMusicView = lazy(() =>
+  import('./views/DeviceMusicView').then((m) => ({ default: m.DeviceMusicView })),
+);
 const VideoMakerView = lazy(() =>
   import('./views/VideoMakerView').then((m) => ({ default: m.VideoMakerView })),
 );
@@ -64,6 +69,8 @@ function renderActiveView(route: NavRoute) {
   switch (route) {
     case 'dashboard':
       return <DashboardView />;
+    case 'device-music':
+      return <DeviceMusicView />;
     case 'editor':
       return <EditorView />;
     case 'video-maker':
@@ -90,6 +97,15 @@ export function App() {
   const isTheaterMode = useUiStore((state) => state.isTheaterMode);
 
   useEffect(() => initMobileLifecycle(), []);
+
+  useEffect(() => {
+    return registerTrackEndedListener(() => {
+      const dm = useDeviceMusicStore.getState();
+      if (dm.autoPlayNext && !dm.loadingTrackId && dm.activeTrackId && dm.tracks.length > 1) {
+        void dm.playNextTrack();
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const rawPreset = new URLSearchParams(window.location.search).get('preset');

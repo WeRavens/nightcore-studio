@@ -210,7 +210,7 @@
         <h1>Privacy Policy for NIGHTCORE STUDIO</h1>
         <p class="meta">
           <strong>Developer:</strong> WeRavens &middot;
-          <strong>Effective Date:</strong> December 19, 2026 &middot;
+          <strong>Effective Date:</strong> December 20, 2026 &middot;
           <strong>Contact:</strong> <a href="mailto:dev.weravens@gmail.com">dev.weravens@gmail.com</a>
         </p>
 
@@ -231,8 +231,8 @@
             <span>No login, no cloud database, and no server-side media storage.</span>
           </div>
           <div class="pill">
-            <strong>Zero Dangerous Permissions</strong>
-            <span>No microphone, camera, contacts, location, or broad file-scan access.</span>
+            <strong>Optional Local Audio Only</strong>
+            <span>No microphone, camera, contacts, location, or photo/video access.</span>
           </div>
         </div>
 
@@ -262,6 +262,9 @@
             <strong>Native App Cache (Android):</strong> When you save or share an export on Android,
             NIGHTCORE STUDIO temporarily writes the exported file to the app&rsquo;s private cache
             directory and opens the Android system Share sheet so you choose where to save or send it.
+            Similarly, when you play a song from <strong>Device Music</strong>, a temporary copy of
+            the active track (up to 250 MB) is placed in private app cache during loading and removed
+            automatically afterwards.
           </li>
           <li>
             <strong>Deleting Your Data:</strong> You can delete individual projects, presets, or
@@ -272,10 +275,15 @@
 
         <h2>3. Android &amp; Desktop Permissions</h2>
         <p>
-          NIGHTCORE STUDIO requests <strong>zero dangerous Android runtime permissions</strong>. It
-          does not request microphone, camera, location, contacts, SMS, phone, or broad external
-          storage permissions. File imports and exports rely solely on standard operating system file
-          pickers and the native Share sheet, so the app only accesses files you explicitly select.
+          NIGHTCORE STUDIO never requests microphone, camera, location, contacts, SMS, phone, or
+          photo/video permissions. On Android, the optional <strong>Device Music</strong> feature
+          requests standard read-only audio library permission (<code>READ_MEDIA_AUDIO</code> on
+          Android 13+, or <code>READ_EXTERNAL_STORAGE</code> capped at Android 12) <strong>only
+          when you tap to enable automatic music detection</strong>. Detected tracks are read and
+          played 100% locally on your device and never uploaded. On desktop and web, the optional
+          <strong>Device Music</strong> feature scans only your default Music folder or a folder you
+          explicitly select. Standard file imports and exports use system file pickers and the native
+          Share sheet.
         </p>
 
         <h2>4. Preset Share Links</h2>
@@ -342,8 +350,10 @@
             <strong>NIGHTCORE STUDIO</strong> oleh <strong>WeRavens</strong> memproses seluruh file
             audio, gambar, lirik, dan ekspor video <strong>100% secara lokal di perangkat Anda</strong>.
             Aplikasi ini tidak memerlukan akun, tidak mengunggah file ke server/cloud, dan tidak
-            meminta izin Android yang berbahaya (tanpa akses mikrofon, kamera, kontak, lokasi, atau
-            penyimpanan eksternal luas).
+            meminta akses mikrofon, kamera, kontak, lokasi, atau foto/video. Pada Android, fitur
+            opsional <strong>Device Music</strong> hanya meminta izin baca audio
+            (<code>READ_MEDIA_AUDIO</code> / Android ≤12 <code>READ_EXTERNAL_STORAGE</code>) saat
+            Anda mengaktifkannya untuk mendeteksi dan memutar lagu langsung di perangkat.
           </p>
           <p>
             Proyek, preset kustom, dan item My Library disimpan lokal di perangkat (IndexedDB / cache
