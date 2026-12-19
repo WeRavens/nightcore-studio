@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
+  Archive,
   FolderOpen,
   Loader2,
   Plus,
   Search,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import { computeTransformedBpm, formatTimecode } from '../audio/math';
 import { getPresetById } from '../audio/presets';
@@ -13,6 +15,12 @@ import {
   formatSignedNumber,
   formatSpeed,
 } from '../components/layout/studioFormatters';
+import { saveExportedBlob } from '../storage/fileSaveAdapter';
+import {
+  buildWorkspaceBackupFileName,
+  exportWorkspaceBackupBlob,
+  importWorkspaceBackupBlob,
+} from '../storage/workspaceBackup';
 import { useLibraryStore } from '../stores/libraryStore';
 import { useUiStore } from '../stores/uiStore';
 import type { ProjectRecord } from '../types/studio';
@@ -24,14 +32,76 @@ import { ConfirmDeleteAction } from './ConfirmDeleteAction';
  */
 export function ProjectsView() {
   const projects = useLibraryStore((state) => state.projects);
+  const customPresets = useLibraryStore((state) => state.customPresets);
+  const refreshAll = useLibraryStore((state) => state.refreshAll);
   const openProject = useLibraryStore((state) => state.openProject);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const setRoute = useUiStore((state) => state.setRoute);
   const addToast = useUiStore((state) => state.addToast);
 
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+
+  const isBackupBusy = isBackingUp || isRestoring;
+  const canBackup = projects.length > 0 || customPresets.length > 0;
+
+  const handleBackupWorkspace = async () => {
+    if (!canBackup || isBackupBusy) {
+      return;
+    }
+    setIsBackingUp(true);
+    try {
+      const zipBlob = await exportWorkspaceBackupBlob();
+      const outcome = await saveExportedBlob(
+        zipBlob,
+        buildWorkspaceBackupFileName(),
+        'application/zip',
+      );
+      if (outcome === 'cancelled') {
+        addToast('Workspace backup cancelled.', 'info');
+      } else {
+        addToast(
+          `Backed up ${projects.length} project(s) and ${customPresets.length} custom preset(s).`,
+          'success',
+        );
+      }
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Failed to create workspace backup.',
+        'error',
+      );
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || isBackupBusy) {
+      return;
+    }
+    setIsRestoring(true);
+    try {
+      const result = await importWorkspaceBackupBlob(file);
+      await refreshAll();
+      addToast(
+        `Restored ${result.projectsRestored} project(s) and ${result.presetsRestored} custom preset(s).`,
+        'success',
+      );
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Failed to restore workspace backup.',
+        'error',
+      );
+    } finally {
+      setIsRestoring(false);
+    }
+  };
 
   const filteredProjects = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -96,14 +166,53 @@ export function ProjectsView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setRoute('dashboard')}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] px-4 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[0_0_18px_rgba(37,99,235,0.3)] transition hover:brightness-110"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Project</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".zip,application/zip"
+            aria-label="Restore workspace backup"
+            onChange={handleRestoreFileChange}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            disabled={!canBackup || isBackupBusy}
+            onClick={() => void handleBackupWorkspace()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {isBackingUp ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#22D3EE]" />
+            ) : (
+              <Archive className="h-3.5 w-3.5 text-[#22D3EE]" />
+            )}
+            <span>Backup (.zip)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBackupBusy}
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {isRestoring ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#22D3EE]" />
+            ) : (
+              <Upload className="h-3.5 w-3.5 text-[#3B82F6]" />
+            )}
+            <span>Restore (.zip)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRoute('dashboard')}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] px-4 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[0_0_18px_rgba(37,99,235,0.3)] transition hover:brightness-110"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Project</span>
+          </button>
+        </div>
       </div>
 
       {projects.length === 0 ? (
