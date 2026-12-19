@@ -1,11 +1,17 @@
-import { useState } from 'react';
-import { Gauge, Layers, Scissors, Sliders, type LucideIcon } from 'lucide-react';
+import { Suspense, lazy, useState } from 'react';
+import { Gauge, Layers, Loader2, Scissors, Sliders, Sparkles, type LucideIcon } from 'lucide-react';
 import { BatchProcessorPanel } from '../components/tools/BatchProcessorPanel';
 import { LoudnessPanel } from '../components/tools/LoudnessPanel';
 import { TrimFadePanel } from '../components/tools/TrimFadePanel';
 import { useUiStore } from '../stores/uiStore';
 
-type AudioToolTabId = 'trim-fade' | 'loudness' | 'batch';
+const StemSeparatorPanel = lazy(() =>
+  import('../components/tools/StemSeparatorPanel').then((mod) => ({
+    default: mod.StemSeparatorPanel,
+  })),
+);
+
+type AudioToolTabId = 'trim-fade' | 'loudness' | 'batch' | 'ai-stems';
 
 interface AudioToolTab {
   id: AudioToolTabId;
@@ -32,6 +38,12 @@ const AUDIO_TOOL_TABS: ReadonlyArray<AudioToolTab> = [
     label: 'Batch Nightcore',
     icon: Layers,
     description: 'Queue multiple tracks sequentially with auto-BPM and ZIP download.',
+  },
+  {
+    id: 'ai-stems',
+    label: 'AI Stems',
+    icon: Sparkles,
+    description: 'Separate Vocals, Drums, Bass, and Other locally with on-demand ONNX / WebGPU AI.',
   },
 ];
 
@@ -109,6 +121,18 @@ export function AudioToolsView() {
         {activeTab === 'trim-fade' && <TrimFadePanel />}
         {activeTab === 'loudness' && <LoudnessPanel />}
         {activeTab === 'batch' && <BatchProcessorPanel />}
+        {activeTab === 'ai-stems' && (
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-[rgba(56,189,248,0.14)] bg-[#0B1222] p-10 text-xs text-[#94A3B8]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#22D3EE]" />
+                <span>Loading AI Stem Separator…</span>
+              </div>
+            }
+          >
+            <StemSeparatorPanel />
+          </Suspense>
+        )}
       </div>
     </div>
   );

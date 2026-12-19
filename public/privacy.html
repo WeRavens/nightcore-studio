@@ -296,8 +296,20 @@
 
         <h2>6. External Assets &amp; Links</h2>
         <p>
-          All typography and application assets are bundled locally so NIGHTCORE STUDIO makes zero
-          external font or CDN requests across web, offline PWA, desktop, and Android builds.
+          All typography and core application assets are bundled locally so NIGHTCORE STUDIO makes
+          zero automatic external font or CDN requests across web, offline PWA, desktop, and Android
+          builds.
+        </p>
+        <p>
+          If you explicitly choose to use the optional <strong>AI Stem Separation</strong> tool,
+          your browser or app will download the HTDemucs ONNX model (~172 MB from Hugging Face) and
+          ONNX Runtime WebAssembly binaries &amp; loader modules (from jsDelivr) on demand. The ONNX
+          model is cached locally in browser Cache Storage for reuse (jsDelivr runtime files use
+          normal HTTP caching). Your audio files are <strong>never</strong> uploaded or sent to any
+          external server during this process, and you can delete the cached model or load a local
+          <code>.onnx</code> file at any time.
+        </p>
+        <p>
           External links (such as opening this policy page from inside a native app) leave the app
           and are governed by the destination page&rsquo;s policies.
         </p>
@@ -336,8 +348,11 @@
           <p>
             Proyek, preset kustom, dan item My Library disimpan lokal di perangkat (IndexedDB / cache
             pribadi aplikasi saat berbagi file ekspor) dan dapat dihapus kapan saja dengan menghapus
-            item di aplikasi, membersihkan data aplikasi, atau mencopot pemasangan aplikasi. Versi web
-            dapat menggunakan Cloudflare Web Analytics tanpa cookie dan tanpa data pribadi (PII) untuk
+            item di aplikasi, membersihkan data aplikasi, atau mencopot pemasangan aplikasi. Fitur
+            opsional <strong>AI Stem Separation</strong> hanya mengunduh model HTDemucs ONNX (~172
+            MB dari Hugging Face) dan runtime ONNX WASM (dari jsDelivr) saat Anda menekannya secara
+            eksplisit; audio Anda tidak pernah diunggah ke server mana pun. Versi web dapat
+            menggunakan Cloudflare Web Analytics tanpa cookie dan tanpa data pribadi (PII) untuk
             statistik kunjungan agregat. Pertanyaan dapat dikirim ke
             <a href="mailto:dev.weravens@gmail.com">dev.weravens@gmail.com</a>.
           </p>

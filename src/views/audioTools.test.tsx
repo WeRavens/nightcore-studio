@@ -123,7 +123,7 @@ describe('AudioToolsView', () => {
     vi.unstubAllGlobals();
   });
 
-  it('switches cleanly across Trim & Fade, Loudness Normalizer, and Batch Nightcore tabs', () => {
+  it('switches cleanly across Trim & Fade, Loudness Normalizer, Batch Nightcore, and AI Stems tabs', async () => {
     render(<AudioToolsView />);
 
     expect(screen.getByRole('heading', { level: 1, name: /Audio Tools/i })).toBeInTheDocument();
@@ -131,10 +131,12 @@ describe('AudioToolsView', () => {
     const trimTab = screen.getByRole('tab', { name: /Trim & Fade/i });
     const loudnessTab = screen.getByRole('tab', { name: /Loudness Normalizer/i });
     const batchTab = screen.getByRole('tab', { name: /Batch Nightcore/i });
+    const aiStemsTab = screen.getByRole('tab', { name: /AI Stems/i });
 
     expect(trimTab).toHaveAttribute('aria-selected', 'true');
     expect(loudnessTab).toHaveAttribute('aria-selected', 'false');
     expect(batchTab).toHaveAttribute('aria-selected', 'false');
+    expect(aiStemsTab).toHaveAttribute('aria-selected', 'false');
 
     // Empty state on Trim & Fade offers Load Demo Track and Open Dashboard
     expect(screen.getByRole('button', { name: /Load Demo Track/i })).toBeInTheDocument();
@@ -147,6 +149,12 @@ describe('AudioToolsView', () => {
     fireEvent.click(batchTab);
     expect(batchTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: /Start Batch/i })).toBeInTheDocument();
+
+    fireEvent.click(aiStemsTab);
+    expect(aiStemsTab).toHaveAttribute('aria-selected', 'true');
+    expect(
+      await screen.findByText(/AI Stem Separation \(HTDemucs 4-Stem\)/i),
+    ).toBeInTheDocument();
 
     fireEvent.click(trimTab);
     expect(trimTab).toHaveAttribute('aria-selected', 'true');
