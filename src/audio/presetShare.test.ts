@@ -128,6 +128,15 @@ describe('presetShare codec & URL builder', () => {
 
     const emptyDecoded = decodeShareablePreset(encodeShareablePreset('<> \n\t ', baseParams));
     expect(emptyDecoded?.name).toBe('Shared Preset');
+
+    const emojiName = `🎵${'A'.repeat(58)}✨EXTRA`;
+    const emojiDecoded = decodeShareablePreset(encodeShareablePreset(emojiName, baseParams));
+    expect(Array.from(emojiDecoded!.name)).toHaveLength(60);
+    expect(emojiDecoded?.name.endsWith('✨')).toBe(true);
+  });
+
+  it('rejects oversized tokens above 4096 chars early', () => {
+    expect(decodeShareablePreset(`v1.${'A'.repeat(4094)}`)).toBeNull();
   });
 
   it('returns null for invalid, unknown version, or malformed tokens', () => {
@@ -163,5 +172,28 @@ describe('presetShare codec & URL builder', () => {
       name: vocal.name,
       params: vocal.params,
     });
+  });
+
+  it('falls back to production base URL when window.location.origin is "null"', () => {
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { location: { origin: 'null', pathname: '/local.html' } },
+    });
+    try {
+      const classic = BUILTIN_PRESETS[0];
+      const url = new URL(buildPresetShareUrl(classic.name, classic.params));
+      expect(url.origin).toBe('https://nightcore.weravens.com');
+      expect(url.searchParams.get('preset')).toBeTruthy();
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: originalWindow,
+        });
+      }
+    }
   });
 });

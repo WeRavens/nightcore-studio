@@ -6,6 +6,7 @@ export interface VideoMakerState {
   isRendering: boolean;
   renderProgress: number;
   setConfig: (partial: Partial<VideoConfig>) => void;
+  replaceConfig: (config: VideoConfig) => void;
   setRendering: (isRendering: boolean, progress?: number) => void;
   setRenderProgress: (progress: number) => void;
   resetConfig: () => void;
@@ -54,6 +55,30 @@ export const useVideoMakerStore = create<VideoMakerState>()((set) => ({
       }
       return { config: next };
     }),
+
+  replaceConfig: (config) => {
+    const next: VideoConfig = {
+      ...DEFAULT_VIDEO_CONFIG,
+      ...config,
+      particleEffect: config.particleEffect ?? DEFAULT_VIDEO_CONFIG.particleEffect,
+      particleIntensity: clampRange(
+        config.particleIntensity ?? DEFAULT_VIDEO_CONFIG.particleIntensity ?? 60,
+        0,
+        100,
+        60,
+      ),
+      lyricsText: config.lyricsText ?? DEFAULT_VIDEO_CONFIG.lyricsText,
+      lyricsSyncToSpeed: config.lyricsSyncToSpeed ?? DEFAULT_VIDEO_CONFIG.lyricsSyncToSpeed,
+      lyricsOffsetSec: clampRange(
+        config.lyricsOffsetSec ?? DEFAULT_VIDEO_CONFIG.lyricsOffsetSec ?? 0,
+        -5,
+        5,
+        0,
+      ),
+      lyricsPosition: config.lyricsPosition ?? DEFAULT_VIDEO_CONFIG.lyricsPosition,
+    };
+    set({ config: next });
+  },
 
   setRendering: (isRendering, progress) =>
     set((state) => ({

@@ -142,7 +142,7 @@ function drawSnow(
   const spanY = height + pad * 2;
   const glowColor = GLOW_COLORS[colorScheme] ?? GLOW_COLORS['electric-blue'];
 
-  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 0;
 
   for (let i = 0; i < count; i++) {
     const xSeed = seeded(i, 1);
@@ -163,15 +163,21 @@ function drawSnow(
     const x = -pad + wrap01((rawX + pad) / (width + pad * 2)) * (width + pad * 2);
     const y = -pad + travel * spanY;
     const radius = clamp(minDim * (0.002 + sizeSeed * 0.0044) * (1 + bass * 0.18), 1.2, 5.5);
-
-    ctx.fillStyle = palette[Math.floor(colorSeed * palette.length) % palette.length];
-    ctx.shadowBlur = radius * (2.1 + bass * 1.4);
-    ctx.globalAlpha = clamp(
+    const alpha = clamp(
       (0.24 + sizeSeed * 0.52) * (0.7 + normIntensity * 0.3) + bass * 0.12,
       0.08,
       0.92,
     );
 
+    // Fast two-pass halo (no shadowBlur Gaussian filter per particle).
+    ctx.fillStyle = glowColor;
+    ctx.globalAlpha = alpha * 0.3;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * (2.15 + bass * 0.9), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = palette[Math.floor(colorSeed * palette.length) % palette.length];
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
@@ -194,7 +200,7 @@ function drawSparks(
   const spanY = height + pad * 2;
   const glowColor = GLOW_COLORS[colorScheme] ?? GLOW_COLORS['electric-blue'];
 
-  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 0;
   ctx.lineCap = 'round';
 
   for (let i = 0; i < count; i++) {
@@ -225,14 +231,26 @@ function drawSparks(
       0.96,
     );
     const color = palette[Math.floor(colorSeed * palette.length) % palette.length];
+    const tailLen = radius * (2.2 + speedSeed * 2.4 + bass * 1.8);
 
+    // Fast two-pass halo (no shadowBlur Gaussian filter per particle).
+    ctx.fillStyle = glowColor;
+    ctx.strokeStyle = glowColor;
+    ctx.globalAlpha = alpha * 0.32;
+    ctx.lineWidth = Math.max(2, radius * 1.9);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + tailLen);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius * (2.2 + bass * 1.1), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rising ember trail behind the crisp bright core.
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
-    ctx.shadowBlur = Math.max(4, minDim * (0.009 + bass * 0.02));
     ctx.globalAlpha = alpha;
-
-    // Subtle rising ember trail behind the glowing head.
-    const tailLen = radius * (2.2 + speedSeed * 2.4 + bass * 1.8);
     ctx.lineWidth = Math.max(1, radius * 0.75);
     ctx.beginPath();
     ctx.moveTo(x, y);

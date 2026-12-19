@@ -56,27 +56,27 @@ describe('parseLyrics', () => {
     expect(parseLyrics(raw)).toEqual([{ startSec: 4.5, text: 'Real lyric' }]);
   });
 
-  it('applies LRC [offset:+500] and [offset:-500] shifting and clamps startSec at 0', () => {
+  it('applies LRC [offset:+500] and [offset:-500] per LRC spec and clamps startSec at 0', () => {
     const positive = [
       '[offset:+500]',
-      '[00:00.20]Opening',
-      '[00:10.00]Next',
+      '[00:00.20]Clamped opening',
+      '[00:10.00]Shifted earlier',
     ].join('\n');
 
     expect(parseLyrics(positive)).toEqual([
-      { startSec: 0.7, text: 'Opening' },
-      { startSec: 10.5, text: 'Next' },
+      { startSec: 0, text: 'Clamped opening' },
+      { startSec: 9.5, text: 'Shifted earlier' },
     ]);
 
     const negative = [
       '[offset:-500]',
-      '[00:00.20]Clamped opening',
-      '[00:10.00]Shifted back',
+      '[00:00.20]Delayed opening',
+      '[00:10.00]Shifted later',
     ].join('\n');
 
     expect(parseLyrics(negative)).toEqual([
-      { startSec: 0, text: 'Clamped opening' },
-      { startSec: 9.5, text: 'Shifted back' },
+      { startSec: 0.7, text: 'Delayed opening' },
+      { startSec: 10.5, text: 'Shifted later' },
     ]);
   });
 

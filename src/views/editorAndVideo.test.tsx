@@ -630,5 +630,39 @@ describe('EditorView & VideoMakerView', () => {
         expect(btn).toBeDisabled();
       }
     });
+
+    it('warns via toast when uploading an oversized lyrics file (>2 MB) or when reading fails', async () => {
+      render(<VideoMakerView />);
+      const input = screen.getByLabelText('Upload lyrics file');
+
+      const oversized = new File(['x'], 'huge.lrc', { type: 'text/plain' });
+      Object.defineProperty(oversized, 'size', { value: 2 * 1024 * 1024 + 1 });
+      fireEvent.change(input, { target: { files: [oversized] } });
+
+      await waitFor(() => {
+        expect(
+          useUiStore
+            .getState()
+            .toasts.some((t) => t.variant === 'warning' && /too large/i.test(t.message)),
+        ).toBe(true);
+      });
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+
+      useUiStore.getState().clearToasts();
+      const unreadable = new File(['[00:01.00] Hello'], 'broken.lrc', { type: 'text/plain' });
+      Object.defineProperty(unreadable, 'text', {
+        value: vi.fn().mockRejectedValue(new Error('read error')),
+      });
+      fireEvent.change(input, { target: { files: [unreadable] } });
+
+      await waitFor(() => {
+        expect(
+          useUiStore
+            .getState()
+            .toasts.some((t) => t.variant === 'warning' && /could not read/i.test(t.message)),
+        ).toBe(true);
+      });
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+    });
   });
 });

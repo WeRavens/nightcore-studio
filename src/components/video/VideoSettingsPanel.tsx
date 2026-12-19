@@ -21,6 +21,7 @@ import {
 } from '../../export/videoCapabilities';
 import type { VideoExportStage } from '../../export/videoExporter';
 import { useAudioStore } from '../../stores/audioStore';
+import { useUiStore } from '../../stores/uiStore';
 import { useVideoMakerStore } from '../../stores/videoMakerStore';
 import type {
   ParticleEffect,
@@ -68,6 +69,7 @@ const PARTICLE_OPTIONS: ReadonlyArray<{
   { value: 'sparks', label: 'Glow Sparks' },
 ];
 const LYRICS_POSITION_OPTIONS = ['top', 'center', 'bottom'] as const;
+const MAX_LYRICS_FILE_BYTES = 2 * 1024 * 1024;
 
 function getRenderStageLabel(stage: VideoExportStage | null): string {
   switch (stage) {
@@ -162,6 +164,12 @@ export function VideoSettingsPanel({
     if (!file) {
       return;
     }
+    if (file.size > MAX_LYRICS_FILE_BYTES) {
+      useUiStore
+        .getState()
+        .addToast('Lyrics file is too large (max 2 MB).', 'warning');
+      return;
+    }
     try {
       const text =
         typeof file.text === 'function'
@@ -177,6 +185,9 @@ export function VideoSettingsPanel({
       setConfig({ lyricsText: text });
     } catch {
       // Keep existing lyrics intact if reading fails.
+      useUiStore
+        .getState()
+        .addToast('Could not read lyrics file.', 'warning');
     }
   };
 

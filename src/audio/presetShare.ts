@@ -2,6 +2,7 @@ import type { EditorParams } from '../types/studio';
 import { clampPitch, clampSpeed, speedToPitch } from './math';
 
 const TOKEN_PREFIX = 'v1.';
+const MAX_SHARE_TOKEN_LENGTH = 4096;
 const MAX_PRESET_NAME_LENGTH = 60;
 const FALLBACK_PRESET_NAME = 'Shared Preset';
 const DEFAULT_SHARE_BASE_URL = 'https://nightcore.weravens.com/';
@@ -61,7 +62,7 @@ function sanitizePresetName(rawName: unknown): string {
     }
     cleaned += ch;
   }
-  const trimmed = cleaned.trim().slice(0, MAX_PRESET_NAME_LENGTH).trim();
+  const trimmed = Array.from(cleaned.trim()).slice(0, MAX_PRESET_NAME_LENGTH).join('').trim();
   return trimmed.length > 0 ? trimmed : FALLBACK_PRESET_NAME;
 }
 
@@ -178,7 +179,11 @@ export function encodeShareablePreset(
 export function decodeShareablePreset(
   token: string,
 ): DecodedShareablePreset | null {
-  if (typeof token !== 'string' || !token.startsWith(TOKEN_PREFIX)) {
+  if (
+    typeof token !== 'string' ||
+    token.length > MAX_SHARE_TOKEN_LENGTH ||
+    !token.startsWith(TOKEN_PREFIX)
+  ) {
     return null;
   }
 
@@ -242,7 +247,7 @@ export function buildPresetShareUrl(
   const token = encodeShareablePreset(name, params);
   const resolvedBase =
     baseUrl ??
-    (typeof window !== 'undefined'
+    (typeof window !== 'undefined' && window.location.origin !== 'null'
       ? `${window.location.origin}${window.location.pathname}`
       : DEFAULT_SHARE_BASE_URL);
   const url = new URL(resolvedBase);

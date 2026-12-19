@@ -167,7 +167,8 @@ function parseLrc(normalized: string): LyricCue[] {
     }
 
     for (const timestampMs of timestampsMs) {
-      const startSec = Math.max(0, msToSec(timestampMs + offsetMs));
+      // Standard LRC spec: positive [offset:+ms] shifts lyrics earlier; negative shifts later.
+      const startSec = Math.max(0, msToSec(timestampMs - offsetMs));
       cues.push({ startSec, text });
     }
   }

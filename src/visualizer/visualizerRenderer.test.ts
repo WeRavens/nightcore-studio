@@ -7,6 +7,7 @@ import type {
   VisualizerMode,
 } from '../types/studio';
 import { VisualizerRenderer, type VisualizerFrameInput } from './visualizerRenderer';
+import { drawParticleLayer } from './particleLayer';
 
 interface RecordedCanvasMock {
   ctx: CanvasRenderingContext2D;
@@ -479,6 +480,37 @@ describe('VisualizerRenderer', () => {
       particleIntensity: 0,
     });
     expect(zeroIntensityMock.callLog).toEqual(baselineMock.callLog);
+  });
+
+  it('keeps shadowBlur at 0 for rain, snow, and sparks using two-pass halo rendering', () => {
+    const effects: Array<'rain' | 'snow' | 'sparks'> = ['rain', 'snow', 'sparks'];
+    for (const effect of effects) {
+      const mock = createMockCanvasContext();
+      let maxShadowBlur = 0;
+      let shadowBlurVal = 8;
+      Object.defineProperty(mock.ctx, 'shadowBlur', {
+        get: () => shadowBlurVal,
+        set: (value: number) => {
+          shadowBlurVal = value;
+          if (value > maxShadowBlur) {
+            maxShadowBlur = value;
+          }
+        },
+      });
+      drawParticleLayer(mock.ctx, {
+        width: 1280,
+        height: 720,
+        timeSeconds: 2.1,
+        bassEnergy: 0.7,
+        effect,
+        intensity: 80,
+        colorScheme: 'dual-glow',
+      });
+      expect(maxShadowBlur).toBe(0);
+      expect(mock.ctx.shadowBlur).toBe(0);
+      expect(mock.saveDepth()).toBe(0);
+      expect(mock.callLog.length).toBeGreaterThan(0);
+    }
   });
 
   it('renders multi-line activeLyric overlay cleanly on 16:9 and 9:16 with balanced save/restore and no purple colors', () => {

@@ -516,6 +516,58 @@ describe('Zustand Studio Stores', () => {
       expect(state.renderProgress).toBe(42);
     });
 
+    it('replaceConfig resets Phase 3 fields for legacy VideoConfig and clamps numeric bounds', () => {
+      useVideoMakerStore.getState().setConfig({
+        particleEffect: 'sparks',
+        particleIntensity: 90,
+        lyricsText: '[00:01.00] Stale lyric',
+        lyricsSyncToSpeed: false,
+        lyricsOffsetSec: 2.5,
+        lyricsPosition: 'top',
+      });
+
+      useVideoMakerStore.getState().replaceConfig({
+        aspectRatio: '9:16',
+        resolution: '720p',
+        fps: 60,
+        title: 'Legacy Track',
+        subtitle: 'Phase 1',
+        textPosition: 'top',
+      });
+
+      expect(useVideoMakerStore.getState().config).toEqual({
+        aspectRatio: '9:16',
+        resolution: '720p',
+        fps: 60,
+        title: 'Legacy Track',
+        subtitle: 'Phase 1',
+        textPosition: 'top',
+        particleEffect: 'none',
+        particleIntensity: 60,
+        lyricsText: '',
+        lyricsSyncToSpeed: true,
+        lyricsOffsetSec: 0,
+        lyricsPosition: 'bottom',
+      });
+
+      useVideoMakerStore.getState().replaceConfig({
+        aspectRatio: '16:9',
+        resolution: '1080p',
+        fps: 30,
+        title: 'Clamped',
+        subtitle: '',
+        textPosition: 'bottom',
+        particleEffect: 'rain',
+        particleIntensity: 250,
+        lyricsOffsetSec: -12,
+      });
+
+      const clamped = useVideoMakerStore.getState().config;
+      expect(clamped.particleEffect).toBe('rain');
+      expect(clamped.particleIntensity).toBe(100);
+      expect(clamped.lyricsOffsetSec).toBe(-5);
+    });
+
     it('updates uiStore route, projectName, export modal, and toasts', () => {
       const ui = useUiStore.getState();
       ui.setRoute('editor');
@@ -616,15 +668,29 @@ describe('Zustand Studio Stores', () => {
       expect(useUiStore.getState().projectId).toBe(saved.id);
       expect(useLibraryStore.getState().projects).toHaveLength(1);
 
-      // Mutate stores and verify openProject restores them.
+      // Mutate stores (including Phase 3 video config fields) and verify openProject restores them.
       useEditorStore.getState().resetAll();
       useVisualizerStore.getState().resetConfig();
+      useVideoMakerStore.getState().setConfig({
+        particleEffect: 'snow',
+        particleIntensity: 88,
+        lyricsText: '[00:02.00] Bleed test',
+        lyricsSyncToSpeed: false,
+        lyricsOffsetSec: -3,
+        lyricsPosition: 'top',
+      });
       useUiStore.getState().setProjectName('Other');
 
       await useLibraryStore.getState().openProject(saved.id);
       expect(useEditorStore.getState().params.speed).toBe(1.25);
       expect(useVisualizerStore.getState().config.mode).toBe('circular');
       expect(useVideoMakerStore.getState().config.title).toBe('Aurora Edit');
+      expect(useVideoMakerStore.getState().config.particleEffect).toBe('none');
+      expect(useVideoMakerStore.getState().config.particleIntensity).toBe(60);
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+      expect(useVideoMakerStore.getState().config.lyricsSyncToSpeed).toBe(true);
+      expect(useVideoMakerStore.getState().config.lyricsOffsetSec).toBe(0);
+      expect(useVideoMakerStore.getState().config.lyricsPosition).toBe('bottom');
       expect(useUiStore.getState().projectName).toBe('Aurora Project');
       expect(useAudioStore.getState().fileName).toBe('aurora.mp3');
 

@@ -192,7 +192,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       ...project.visualizerConfig,
       artworkBlob,
     });
-    useVideoMakerStore.getState().setConfig(project.videoConfig);
+    useVideoMakerStore.getState().replaceConfig(project.videoConfig);
     useUiStore.getState().setProjectId(project.id);
     useUiStore.getState().setProjectName(project.name);
 
