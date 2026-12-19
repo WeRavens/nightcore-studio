@@ -10,6 +10,7 @@ import {
   Disc3,
   Film,
   FolderOpen,
+  Headphones,
   Loader2,
   Music2,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   formatSpeed,
 } from '../components/layout/studioFormatters';
 import { sanitizeBaseTrackName } from '../export/audioExporter';
+import { getDeviceMusicPlatform } from '../platform/deviceMusicBridge';
 import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
 import { useLibraryStore } from '../stores/libraryStore';
@@ -254,6 +256,18 @@ export function DashboardView() {
               >
                 <Upload className="h-4 w-4" />
                 <span>Choose Audio File</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setRoute('device-music')}
+                className="inline-flex items-center gap-2 rounded-xl border border-[rgba(56,189,248,0.28)] bg-[#111B30] px-4 py-2.5 text-sm font-semibold text-[#F1F5F9] transition hover:border-[#22D3EE]/70 hover:bg-[#06B6D4]/12 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Headphones className="h-4 w-4 text-[#22D3EE]" />
+                <span>
+                  {getDeviceMusicPlatform() === 'web' ? 'Connect Folder' : 'Device Music'}
+                </span>
               </button>
 
               <button

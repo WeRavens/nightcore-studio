@@ -82,7 +82,7 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
     vi.unstubAllGlobals();
   });
 
-  it('mounts cleanly, hydrates library storage, and switches across all 7 routes', async () => {
+  it('mounts cleanly, hydrates library storage, and switches across all 8 routes', async () => {
     const refreshSpy = vi.spyOn(useLibraryStore.getState(), 'refreshAll');
 
     render(<App />);
@@ -95,6 +95,12 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
     expect(screen.getByRole('heading', { name: /create nightcore/i })).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /studio navigation/i });
+
+    fireEvent.click(within(nav).getByRole('button', { name: /device music/i }));
+    expect(useUiStore.getState().activeRoute).toBe('device-music');
+    expect(
+      await screen.findByRole('heading', { name: /device music/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /nightcore editor/i }));
     expect(useUiStore.getState().activeRoute).toBe('editor');

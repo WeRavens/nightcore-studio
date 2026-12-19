@@ -47,6 +47,7 @@ export interface AudioState {
   setManualBpm: (bpm: number) => void;
   resetDetectedBpm: () => void;
   togglePlay: () => Promise<void>;
+  play: () => Promise<void>;
   pause: () => void;
   seek: (timeSeconds: number) => void;
   setLoop: (loop: boolean) => void;
@@ -61,6 +62,25 @@ let loadGeneration = 0;
 let activeBpmWorker: Worker | null = null;
 let resolveActiveBpmWorker: ((result: BpmWorkerResponse) => void) | null = null;
 let rafHandle: number | null = null;
+const trackEndedListeners = new Set<() => void>();
+
+/** Register a listener invoked when playback reaches the end of a non-looping track. */
+export function registerTrackEndedListener(listener: () => void): () => void {
+  trackEndedListeners.add(listener);
+  return () => {
+    trackEndedListeners.delete(listener);
+  };
+}
+
+function notifyTrackEnded(): void {
+  for (const listener of trackEndedListeners) {
+    try {
+      listener();
+    } catch {
+      // Isolate listener errors from playback state teardown.
+    }
+  }
+}
 
 function stopTimePolling(): void {
   if (
@@ -267,6 +287,9 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     engine.setOnEnded(() => {
       stopTimePolling();
       set({ isPlaying: false, currentTime: get().duration });
+      if (!get().isLooping) {
+        notifyTrackEnded();
+      }
     });
 
     const channels = extractChannels(options.buffer);
@@ -547,6 +570,34 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       engine.setOnEnded(() => {
         stopTimePolling();
         set({ isPlaying: false, currentTime: get().duration });
+        if (!get().isLooping) {
+          notifyTrackEnded();
+        }
+      });
+
+      await engine.play();
+      if (engine.getIsPlaying()) {
+        set({ isPlaying: true });
+        startTimePolling();
+      }
+    },
+
+    play: async () => {
+      const { isPlaying, buffer, isLooping } = get();
+      if (isPlaying || !buffer) {
+        return;
+      }
+      const engine = getAudioEngine();
+      const editorState = useEditorStore.getState();
+      engine.updateParams(editorState.params);
+      engine.setABMode(editorState.abMode);
+      engine.setLoop(isLooping);
+      engine.setOnEnded(() => {
+        stopTimePolling();
+        set({ isPlaying: false, currentTime: get().duration });
+        if (!get().isLooping) {
+          notifyTrackEnded();
+        }
       });
 
       await engine.play();

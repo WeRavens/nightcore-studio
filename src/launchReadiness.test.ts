@@ -20,7 +20,7 @@ describe('WeRavens launch readiness', () => {
       version: string;
       app: { security: { csp: string } };
     };
-    expect(tauriConfig.version).toBe('2.1.0');
+    expect(tauriConfig.version).toBe('2.2.0');
     expect(tauriConfig.app.security.csp).not.toContain('fonts.googleapis.com');
     expect(tauriConfig.app.security.csp).not.toContain('fonts.gstatic.com');
   });
@@ -57,7 +57,7 @@ describe('WeRavens launch readiness', () => {
     const privacyHtml = readFileSync('public/privacy.html', 'utf8');
     expect(privacyHtml).toContain('WeRavens');
     expect(privacyHtml).toContain('dev.weravens@gmail.com');
-    expect(privacyHtml).toContain('December 19, 2026');
+    expect(privacyHtml).toContain('December 20, 2026');
     expect(privacyHtml.toLowerCase()).not.toMatch(/#(a855f7|9333ea|7e22ce|8b5cf6|c084fc|d946ef|6d28d9|5b21b6|7c3aed)/);
   });
 });
