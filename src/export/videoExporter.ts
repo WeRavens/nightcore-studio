@@ -42,6 +42,8 @@ export interface VideoExportOptions {
   };
   videoConfig: VideoConfig;
   artwork?: CanvasImageSource | Blob | null;
+  watermark?: CanvasImageSource | Blob | null;
+  watermarkUrl?: string | null;
   sampleRate?: SampleRateOption;
   signal?: AbortSignal;
   onProgress?: (progress: number, stage?: VideoExportStage) => void;
@@ -146,19 +148,19 @@ function isBlobInstance(value: unknown): value is Blob {
   return typeof Blob !== 'undefined' && value instanceof Blob;
 }
 
-async function resolveArtworkSource(
-  options: VideoExportOptions,
+async function resolveImageSource(
+  explicitImage: CanvasImageSource | Blob | null | undefined,
+  fallbackBlob: Blob | null | undefined,
+  fallbackUrl: string | null | undefined,
+  signal?: AbortSignal,
 ): Promise<ResolvedArtwork> {
   const noop = () => {};
-  const { artwork, visualizerConfig, signal } = options;
 
-  if (artwork && !isBlobInstance(artwork)) {
-    return { image: artwork, cleanup: noop };
+  if (explicitImage && !isBlobInstance(explicitImage)) {
+    return { image: explicitImage, cleanup: noop };
   }
 
-  const blob = isBlobInstance(artwork)
-    ? artwork
-    : visualizerConfig.artworkBlob ?? null;
+  const blob = isBlobInstance(explicitImage) ? explicitImage : fallbackBlob ?? null;
 
   if (blob) {
     if (typeof createImageBitmap === 'function') {
@@ -202,13 +204,35 @@ async function resolveArtworkSource(
     }
   }
 
-  if (visualizerConfig.artworkUrl) {
-    const img = await loadImageFromUrl(visualizerConfig.artworkUrl, signal);
+  if (fallbackUrl) {
+    const img = await loadImageFromUrl(fallbackUrl, signal);
     throwIfAborted(signal);
     return { image: img, cleanup: noop };
   }
 
   return { image: null, cleanup: noop };
+}
+
+async function resolveArtworkSource(
+  options: VideoExportOptions,
+): Promise<ResolvedArtwork> {
+  return resolveImageSource(
+    options.artwork,
+    options.visualizerConfig.artworkBlob,
+    options.visualizerConfig.artworkUrl,
+    options.signal,
+  );
+}
+
+async function resolveWatermarkSource(
+  options: VideoExportOptions,
+): Promise<ResolvedArtwork> {
+  return resolveImageSource(
+    options.watermark,
+    null,
+    options.watermarkUrl,
+    options.signal,
+  );
 }
 
 function closeEncoderSafely(
@@ -376,6 +400,7 @@ async function exportWithWebCodecs(
   width: number,
   height: number,
   artworkImage: CanvasImageSource | null,
+  watermarkImage: CanvasImageSource | null,
   options: VideoExportOptions,
 ): Promise<VideoExportResult> {
   const { visualizerConfig, videoConfig, signal, onProgress } = options;
@@ -504,6 +529,10 @@ async function exportWithWebCodecs(
         particleIntensity: videoConfig.particleIntensity,
         activeLyric,
         lyricsPosition: videoConfig.lyricsPosition,
+        watermark: watermarkImage,
+        watermarkPosition: videoConfig.watermarkPosition,
+        watermarkOpacity: videoConfig.watermarkOpacity,
+        watermarkSizePercent: videoConfig.watermarkSizePercent,
       });
 
       const timestampUs = Math.round((frameIndex * 1_000_000) / fps);
@@ -632,6 +661,7 @@ async function exportWithMediaRecorder(
   width: number,
   height: number,
   artworkImage: CanvasImageSource | null,
+  watermarkImage: CanvasImageSource | null,
   options: VideoExportOptions,
 ): Promise<VideoExportResult> {
   const { visualizerConfig, videoConfig, signal, onProgress } = options;
@@ -707,6 +737,10 @@ async function exportWithMediaRecorder(
       particleIntensity: videoConfig.particleIntensity,
       activeLyric,
       lyricsPosition: videoConfig.lyricsPosition,
+      watermark: watermarkImage,
+      watermarkPosition: videoConfig.watermarkPosition,
+      watermarkOpacity: videoConfig.watermarkOpacity,
+      watermarkSizePercent: videoConfig.watermarkSizePercent,
     });
   };
 
@@ -952,6 +986,7 @@ export async function exportMusicVideo(
   throwIfAborted(signal);
 
   const { image: artworkImage, cleanup: cleanupArtwork } = await resolveArtworkSource(options);
+  const { image: watermarkImage, cleanup: cleanupWatermark } = await resolveWatermarkSource(options);
 
   try {
     throwIfAborted(signal);
@@ -976,6 +1011,7 @@ export async function exportMusicVideo(
         width,
         height,
         artworkImage,
+        watermarkImage,
         options,
       );
     }
@@ -985,9 +1021,11 @@ export async function exportMusicVideo(
       width,
       height,
       artworkImage,
+      watermarkImage,
       options,
     );
   } finally {
+    cleanupWatermark();
     cleanupArtwork();
   }
 }

@@ -3,7 +3,12 @@ import { getAudioEngine } from '../../audio/hybridAudioEngine';
 import { useAudioStore } from '../../stores/audioStore';
 import { useEditorStore } from '../../stores/editorStore';
 import { useVisualizerStore } from '../../stores/visualizerStore';
-import type { LyricCue, ParticleEffect, VideoAspectRatio } from '../../types/studio';
+import type {
+  LyricCue,
+  ParticleEffect,
+  VideoAspectRatio,
+  WatermarkPosition,
+} from '../../types/studio';
 import { getActiveLyric } from '../../video/lyricsParser';
 import {
   VisualizerRenderer,
@@ -24,6 +29,10 @@ export interface VisualizerCanvasProps {
   lyricsSyncToSpeed?: boolean;
   lyricsOffsetSec?: number;
   lyricsPosition?: LyricsPosition;
+  watermarkUrl?: string | null;
+  watermarkPosition?: WatermarkPosition;
+  watermarkOpacity?: number;
+  watermarkSizePercent?: number;
 }
 
 /**
@@ -42,6 +51,10 @@ export function VisualizerCanvas({
   lyricsSyncToSpeed,
   lyricsOffsetSec,
   lyricsPosition,
+  watermarkUrl,
+  watermarkPosition,
+  watermarkOpacity,
+  watermarkSizePercent,
 }: VisualizerCanvasProps) {
   const config = useVisualizerStore((state) => state.config);
   const isPlaying = useAudioStore((state) => state.isPlaying);
@@ -52,6 +65,7 @@ export function VisualizerCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<VisualizerRenderer | null>(null);
   const artworkRef = useRef<HTMLImageElement | null>(null);
+  const watermarkRef = useRef<HTMLImageElement | null>(null);
   const sizeRef = useRef<{ width: number; height: number; dpr: number }>({
     width: 640,
     height: 360,
@@ -72,6 +86,9 @@ export function VisualizerCanvas({
     lyricsSyncToSpeed,
     lyricsOffsetSec,
     lyricsPosition,
+    watermarkPosition,
+    watermarkOpacity,
+    watermarkSizePercent,
   });
   latestRef.current = {
     config,
@@ -87,6 +104,9 @@ export function VisualizerCanvas({
     lyricsSyncToSpeed,
     lyricsOffsetSec,
     lyricsPosition,
+    watermarkPosition,
+    watermarkOpacity,
+    watermarkSizePercent,
   };
 
   // Load cover artwork whenever artworkUrl changes without reallocating per frame.
@@ -115,6 +135,32 @@ export function VisualizerCanvas({
       cancelled = true;
     };
   }, [config.artworkUrl]);
+
+  // Load channel watermark logo whenever watermarkUrl changes.
+  useEffect(() => {
+    if (!watermarkUrl || typeof Image === 'undefined') {
+      watermarkRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) {
+        watermarkRef.current = img;
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) {
+        watermarkRef.current = null;
+      }
+    };
+    img.src = watermarkUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [watermarkUrl]);
 
   // Synchronize canvas backing store resolution with container layout size and DPR.
   useEffect(() => {
@@ -195,6 +241,9 @@ export function VisualizerCanvas({
         lyricsSyncToSpeed: currentLyricsSyncToSpeed,
         lyricsOffsetSec: currentLyricsOffsetSec,
         lyricsPosition: currentLyricsPosition,
+        watermarkPosition: currentWatermarkPosition,
+        watermarkOpacity: currentWatermarkOpacity,
+        watermarkSizePercent: currentWatermarkSizePercent,
       } = latestRef.current;
 
       const engine = getAudioEngine();
@@ -240,6 +289,10 @@ export function VisualizerCanvas({
         particleIntensity: currentParticleIntensity,
         activeLyric,
         lyricsPosition: currentLyricsPosition,
+        watermark: watermarkRef.current,
+        watermarkPosition: currentWatermarkPosition,
+        watermarkOpacity: currentWatermarkOpacity,
+        watermarkSizePercent: currentWatermarkSizePercent,
       });
 
       if (typeof requestAnimationFrame === 'function') {

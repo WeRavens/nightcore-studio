@@ -155,6 +155,7 @@ function sanitizeVisualizerConfig(raw: Partial<VisualizerConfig> | undefined): V
 function sanitizeVideoConfig(raw: Partial<VideoConfig> | undefined): VideoConfig {
   const particles = ['none', 'rain', 'snow', 'sparks'] as const;
   const positions = ['top', 'center', 'bottom'] as const;
+  const watermarkPositions = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
   return {
     aspectRatio: raw?.aspectRatio === '9:16' ? '9:16' : '16:9',
     resolution: raw?.resolution === '720p' ? '720p' : '1080p',
@@ -175,6 +176,13 @@ function sanitizeVideoConfig(raw: Partial<VideoConfig> | undefined): VideoConfig
     lyricsPosition: positions.includes(raw?.lyricsPosition as NonNullable<VideoConfig['lyricsPosition']>)
       ? raw!.lyricsPosition
       : DEFAULT_VIDEO_CONFIG.lyricsPosition,
+    watermarkPosition: watermarkPositions.includes(
+      raw?.watermarkPosition as NonNullable<VideoConfig['watermarkPosition']>,
+    )
+      ? raw!.watermarkPosition
+      : 'top-right',
+    watermarkOpacity: clamp(raw?.watermarkOpacity, 10, 100, 75),
+    watermarkSizePercent: clamp(raw?.watermarkSizePercent, 5, 25, 12),
   };
 }
 

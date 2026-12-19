@@ -40,6 +40,8 @@ export function VideoMakerView() {
   const visualizerConfig = useVisualizerStore((state) => state.config);
 
   const videoConfig = useVideoMakerStore((state) => state.config);
+  const watermarkBlob = useVideoMakerStore((state) => state.watermarkBlob);
+  const watermarkUrl = useVideoMakerStore((state) => state.watermarkUrl);
   const isRendering = useVideoMakerStore((state) => state.isRendering);
   const setRendering = useVideoMakerStore((state) => state.setRendering);
   const setRenderProgress = useVideoMakerStore((state) => state.setRenderProgress);
@@ -160,6 +162,8 @@ export function VideoMakerView() {
         params,
         visualizerConfig,
         videoConfig,
+        watermark: watermarkBlob,
+        watermarkUrl,
         signal: controller.signal,
         onProgress: (ratio, stage) => {
           if (!isMountedRef.current) {
@@ -379,6 +383,10 @@ export function VideoMakerView() {
                   lyricsSyncToSpeed={videoConfig.lyricsSyncToSpeed}
                   lyricsOffsetSec={videoConfig.lyricsOffsetSec}
                   lyricsPosition={videoConfig.lyricsPosition}
+                  watermarkUrl={watermarkUrl}
+                  watermarkPosition={videoConfig.watermarkPosition}
+                  watermarkOpacity={videoConfig.watermarkOpacity}
+                  watermarkSizePercent={videoConfig.watermarkSizePercent}
                   className="w-full"
                 />
               </div>
