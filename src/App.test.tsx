@@ -102,23 +102,23 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
 
     fireEvent.click(within(nav).getByRole('button', { name: /video maker/i }));
     expect(useUiStore.getState().activeRoute).toBe('video-maker');
-    expect(screen.getByRole('heading', { name: /music video maker/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /music video maker/i })).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /my projects/i }));
     expect(useUiStore.getState().activeRoute).toBe('projects');
-    expect(screen.getByRole('heading', { name: /my projects/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /my projects/i })).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /my library/i }));
     expect(useUiStore.getState().activeRoute).toBe('library');
-    expect(screen.getByRole('heading', { name: /my library/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /my library/i })).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /presets/i }));
     expect(useUiStore.getState().activeRoute).toBe('presets');
-    expect(screen.getByRole('heading', { name: /^presets$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^presets$/i })).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /audio tools/i }));
     expect(useUiStore.getState().activeRoute).toBe('audio-tools');
-    expect(screen.getByRole('heading', { name: /^audio tools$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^audio tools$/i })).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole('button', { name: /dashboard/i }));
     expect(useUiStore.getState().activeRoute).toBe('dashboard');
