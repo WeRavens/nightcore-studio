@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { NavRoute } from '../types/studio';
+import type { EditorParams, NavRoute } from '../types/studio';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
 
@@ -16,18 +16,25 @@ export interface ExportModalOverride {
   bypassEditorDsp: boolean;
 }
 
+export interface SharedPresetBannerData {
+  name: string;
+  params: Omit<EditorParams, 'activePresetId'>;
+}
+
 export interface UiState {
   activeRoute: NavRoute;
   projectId: string | null;
   projectName: string;
   isExportModalOpen: boolean;
   exportOverride: ExportModalOverride | null;
+  sharedPresetBanner: SharedPresetBannerData | null;
   toasts: ToastMessage[];
   setRoute: (route: NavRoute) => void;
   setProjectId: (projectId: string | null) => void;
   setProjectName: (projectName: string) => void;
   setExportModalOpen: (isOpen: boolean) => void;
   openExportModalWithOverride: (override: ExportModalOverride) => void;
+  setSharedPresetBanner: (data: SharedPresetBannerData | null) => void;
   addToast: (message: string, variant?: ToastVariant) => string;
   dismissToast: (id: string) => void;
   clearToasts: () => void;
@@ -47,6 +54,7 @@ export const useUiStore = create<UiState>()((set) => ({
   projectName: 'Untitled Project',
   isExportModalOpen: false,
   exportOverride: null,
+  sharedPresetBanner: null,
   toasts: [],
 
   setRoute: (activeRoute) => set({ activeRoute }),
@@ -66,6 +74,8 @@ export const useUiStore = create<UiState>()((set) => ({
       exportOverride,
       isExportModalOpen: true,
     }),
+
+  setSharedPresetBanner: (sharedPresetBanner) => set({ sharedPresetBanner }),
 
   addToast: (message, variant = 'info') => {
     const id = createToastId();

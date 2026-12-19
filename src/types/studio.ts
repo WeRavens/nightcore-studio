@@ -24,6 +24,14 @@ export type VideoResolution = '720p' | '1080p';
 
 export type VideoFps = 30 | 60;
 
+export type ParticleEffect = 'none' | 'rain' | 'snow' | 'sparks';
+
+export interface LyricCue {
+  startSec: number;
+  endSec?: number;
+  text: string;
+}
+
 export type AudioExportFormat = 'mp3' | 'wav' | 'flac';
 
 export type SampleRateOption = 44100 | 48000;
@@ -59,6 +67,12 @@ export interface VideoConfig {
   title: string;
   subtitle: string;
   textPosition: 'top' | 'bottom';
+  particleEffect?: ParticleEffect;
+  particleIntensity?: number;
+  lyricsText?: string;
+  lyricsSyncToSpeed?: boolean;
+  lyricsOffsetSec?: number;
+  lyricsPosition?: 'top' | 'center' | 'bottom';
 }
 
 export interface PresetDefinition {

@@ -12,6 +12,8 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { encodeShareablePreset } from './audio/presetShare';
+import { BUILTIN_PRESETS } from './audio/presets';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer } from './components/common/ToastContainer';
 import { db } from './storage/db';
@@ -48,6 +50,7 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
       projectId: null,
       projectName: 'Untitled Project',
       isExportModalOpen: false,
+      sharedPresetBanner: null,
       toasts: [],
     });
     useLibraryStore.setState({
@@ -72,6 +75,7 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -194,5 +198,50 @@ describe('App Assembly, ErrorBoundary & ToastContainer', () => {
 
     expect(screen.getByText('Studio recovered')).toBeInTheDocument();
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  it('loads valid ?preset= URL on mount, applies editor params, navigates to editor, shows SharedPresetBanner, and cleans URL', async () => {
+    const vocal = BUILTIN_PRESETS[3];
+    const token = encodeShareablePreset('Skyline Vocal', vocal.params);
+    window.history.replaceState(null, '', `/?preset=${encodeURIComponent(token)}`);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(useUiStore.getState().activeRoute).toBe('editor');
+    });
+
+    expect(useEditorStore.getState().params).toEqual({
+      ...vocal.params,
+      activePresetId: null,
+    });
+    expect(window.location.search).toBe('');
+
+    const banner = await screen.findByRole('region', { name: /shared preset/i });
+    expect(within(banner).getByText(/Loaded shared preset: Skyline Vocal/i)).toBeInTheDocument();
+    expect(screen.getByText(/Loaded shared preset "Skyline Vocal"\./i)).toBeInTheDocument();
+
+    // Save to My Presets persists custom preset and dismisses banner
+    fireEvent.click(within(banner).getByRole('button', { name: /Save to My Presets/i }));
+    await waitFor(() => {
+      expect(useLibraryStore.getState().customPresets).toHaveLength(1);
+    });
+    expect(useLibraryStore.getState().customPresets[0].name).toBe('Skyline Vocal');
+    expect(screen.queryByRole('region', { name: /shared preset/i })).not.toBeInTheDocument();
+  });
+
+  it('shows warning toast and cleans URL when ?preset=corrupt is invalid', async () => {
+    window.history.replaceState(null, '', '/?preset=corrupt');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Invalid or corrupted shared preset link\./i),
+      ).toBeInTheDocument();
+    });
+    expect(window.location.search).toBe('');
+    expect(useUiStore.getState().activeRoute).toBe('dashboard');
+    expect(screen.queryByRole('region', { name: /shared preset/i })).not.toBeInTheDocument();
   });
 });
