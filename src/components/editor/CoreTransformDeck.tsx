@@ -1,8 +1,16 @@
-import { Activity, Link2, Redo2, Undo2, Unlink2, Zap } from 'lucide-react';
+import { useRef } from 'react';
+import { Activity, Link2, Redo2, RotateCcw, Undo2, Unlink2, Zap } from 'lucide-react';
 import {
   computeTransformedBpm,
   recommendNightcoreSpeed,
 } from '../../audio/math';
+import {
+  computeTapTempoBpm,
+  MAX_MANUAL_BPM,
+  MAX_TAP_SAMPLES,
+  MIN_MANUAL_BPM,
+  TAP_RESET_GAP_MS,
+} from '../../audio/tapTempo';
 import { useAudioStore } from '../../stores/audioStore';
 import { useEditorStore } from '../../stores/editorStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -28,8 +36,32 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
   const redo = useEditorStore((state) => state.redo);
 
   const originalBpm = useAudioStore((state) => state.originalBpm);
+  const originalDetectedBpm = useAudioStore((state) => state.originalDetectedBpm);
   const isBpmDetecting = useAudioStore((state) => state.isBpmDetecting);
+  const isBpmManual = useAudioStore((state) => state.isBpmManual);
+  const setManualBpm = useAudioStore((state) => state.setManualBpm);
+  const resetDetectedBpm = useAudioStore((state) => state.resetDetectedBpm);
   const addToast = useUiStore((state) => state.addToast);
+
+  const tapTimestampsRef = useRef<number[]>([]);
+
+  const handleTapTempo = () => {
+    const now = Date.now();
+    const prev = tapTimestampsRef.current;
+    if (prev.length > 0 && now - prev[prev.length - 1] > TAP_RESET_GAP_MS) {
+      tapTimestampsRef.current = [now];
+      return;
+    }
+    const next = [...prev, now].slice(-MAX_TAP_SAMPLES);
+    tapTimestampsRef.current = next;
+    const computed = computeTapTempoBpm(next);
+    if (computed !== null) {
+      setManualBpm(computed);
+    }
+  };
+
+  const canHalveBpm = originalBpm !== null && Math.round(originalBpm / 2) >= MIN_MANUAL_BPM;
+  const canDoubleBpm = originalBpm !== null && Math.round(originalBpm * 2) <= MAX_MANUAL_BPM;
 
   const transformedBpm = computeTransformedBpm(originalBpm, params.speed);
   const recommendedSpeed = recommendNightcoreSpeed(originalBpm);
@@ -138,44 +170,95 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
       </div>
 
       {/* Smart Beat Detection & Auto Nightcore BPM */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30]/75 px-4 py-3">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
-            <Activity className="h-3.5 w-3.5 text-[#22D3EE]" />
-            <span>Smart Beat Detection</span>
-          </div>
-          <div className="font-mono-tech text-xs text-[#F1F5F9]">
-            {isBpmDetecting ? (
-              <span className="text-[#94A3B8]">Analyzing beat grid…</span>
-            ) : originalBpm !== null && transformedBpm !== null ? (
-              <span>
-                <span className="text-[#94A3B8]">{originalBpm} BPM</span>
-                <span className="mx-1.5 text-[#3B82F6]">→</span>
-                <span className="font-semibold text-[#22D3EE]">
-                  {transformedBpm} BPM
+      <div className="mt-4 space-y-2.5 rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30]/75 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
+              <Activity className="h-3.5 w-3.5 text-[#22D3EE]" />
+              <span>Smart Beat Detection</span>
+              {isBpmManual && (
+                <span className="font-mono-tech rounded border border-[#22D3EE]/35 bg-[#06B6D4]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#22D3EE]">
+                  Manual
                 </span>
-              </span>
-            ) : (
-              <span className="text-[#94A3B8]">
-                -- BPM (defaults to {formatSpeed(recommendedSpeed)})
-              </span>
-            )}
+              )}
+            </div>
+            <div className="font-mono-tech text-xs text-[#F1F5F9]">
+              {isBpmDetecting ? (
+                <span className="text-[#94A3B8]">Analyzing beat grid…</span>
+              ) : originalBpm !== null && transformedBpm !== null ? (
+                <span>
+                  <span className="text-[#94A3B8]">{originalBpm} BPM</span>
+                  <span className="mx-1.5 text-[#3B82F6]">→</span>
+                  <span className="font-semibold text-[#22D3EE]">
+                    {transformedBpm} BPM
+                  </span>
+                </span>
+              ) : (
+                <span className="text-[#94A3B8]">
+                  -- BPM (defaults to {formatSpeed(recommendedSpeed)})
+                </span>
+              )}
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={handleAutoNightcoreBpm}
+            title={
+              recommendedBpm !== null
+                ? `Recommended ${formatSpeed(recommendedSpeed)} (${recommendedBpm} BPM)`
+                : `Recommended ${formatSpeed(recommendedSpeed)}`
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.3)] transition hover:brightness-110 active:scale-[0.99]"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            <span>Auto Nightcore BPM</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAutoNightcoreBpm}
-          title={
-            recommendedBpm !== null
-              ? `Recommended ${formatSpeed(recommendedSpeed)} (${recommendedBpm} BPM)`
-              : `Recommended ${formatSpeed(recommendedSpeed)}`
-          }
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.3)] transition hover:brightness-110 active:scale-[0.99]"
-        >
-          <Zap className="h-3.5 w-3.5" />
-          <span>Auto Nightcore BPM</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-[rgba(56,189,248,0.1)] pt-2">
+          <button
+            type="button"
+            disabled={!canHalveBpm}
+            onClick={() => originalBpm !== null && setManualBpm(Math.round(originalBpm / 2))}
+            aria-label="Halve BPM"
+            title="Halve detected BPM (÷2)"
+            className="font-mono-tech rounded-lg border border-[rgba(56,189,248,0.16)] bg-[#050811] px-2.5 py-1 text-[11px] font-medium text-[#94A3B8] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ÷2
+          </button>
+          <button
+            type="button"
+            disabled={!canDoubleBpm}
+            onClick={() => originalBpm !== null && setManualBpm(Math.round(originalBpm * 2))}
+            aria-label="Double BPM"
+            title="Double detected BPM (×2)"
+            className="font-mono-tech rounded-lg border border-[rgba(56,189,248,0.16)] bg-[#050811] px-2.5 py-1 text-[11px] font-medium text-[#94A3B8] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ×2
+          </button>
+          <button
+            type="button"
+            onClick={handleTapTempo}
+            aria-label="Tap tempo"
+            title="Tap repeatedly to set BPM manually"
+            className="rounded-lg border border-[rgba(56,189,248,0.2)] bg-[#050811] px-3 py-1 text-[11px] font-semibold text-[#22D3EE] transition hover:border-[#22D3EE] hover:bg-[#06B6D4]/15 active:scale-95"
+          >
+            Tap
+          </button>
+          {isBpmManual && originalDetectedBpm !== null && (
+            <button
+              type="button"
+              onClick={resetDetectedBpm}
+              aria-label="Reset detected BPM"
+              title={`Restore detected ${originalDetectedBpm} BPM`}
+              className="ml-auto inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-[11px] text-[#94A3B8] transition hover:border-[rgba(56,189,248,0.16)] hover:text-[#F1F5F9]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset ({originalDetectedBpm})</span>
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

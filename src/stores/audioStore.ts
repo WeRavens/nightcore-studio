@@ -4,6 +4,7 @@ import type { BpmWorkerRequest, BpmWorkerResponse } from '../audio/bpmWorker';
 import { generateDemoTrackBuffer } from '../audio/demoTrackGenerator';
 import { getAudioEngine } from '../audio/hybridAudioEngine';
 import { clampSourceTime } from '../audio/math';
+import { clampManualBpm } from '../audio/tapTempo';
 import { extractWaveformPeaks } from '../audio/waveformPeaks';
 import { encodeWav16Bit } from '../export/wavEncoder';
 import { useEditorStore } from './editorStore';
@@ -21,6 +22,7 @@ export interface AudioState {
   duration: number;
   originalBpm: number | null;
   isBpmDetecting: boolean;
+  isBpmManual: boolean;
   isPlaying: boolean;
   isLooping: boolean;
   currentTime: number;
@@ -35,6 +37,8 @@ export interface AudioState {
   ) => Promise<void>;
   replaceActiveBuffer: (newBuffer: AudioBuffer) => Promise<void>;
   restoreOriginalBuffer: () => Promise<void>;
+  setManualBpm: (bpm: number) => void;
+  resetDetectedBpm: () => void;
   togglePlay: () => Promise<void>;
   pause: () => void;
   seek: (timeSeconds: number) => void;
@@ -272,6 +276,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         ...basePatch,
         originalBpm: knownBpm,
         isBpmDetecting: false,
+        isBpmManual: false,
       });
       return;
     }
@@ -280,6 +285,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       ...basePatch,
       originalBpm: null,
       isBpmDetecting: true,
+      isBpmManual: false,
     });
 
     const monoSamples = mixBufferToMono(options.buffer);
@@ -328,6 +334,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
     duration: 0,
     originalBpm: null,
     isBpmDetecting: false,
+    isBpmManual: false,
     isPlaying: false,
     isLooping: false,
     currentTime: 0,
@@ -378,6 +385,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
           duration: fallbackDuration,
           originalBpm: fallbackBpm,
           isBpmDetecting: false,
+          isBpmManual: false,
           isPlaying: false,
           currentTime: 0,
           peaks: new Float32Array(0),
@@ -421,6 +429,25 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         isBufferModified: false,
         knownBpm: originalDetectedBpm,
         pauseBeforeLoad: true,
+      });
+    },
+
+    setManualBpm: (bpm) => {
+      if (!Number.isFinite(bpm)) {
+        return;
+      }
+      terminateActiveBpmWorker();
+      set({
+        originalBpm: clampManualBpm(bpm),
+        isBpmManual: true,
+        isBpmDetecting: false,
+      });
+    },
+
+    resetDetectedBpm: () => {
+      set({
+        originalBpm: get().originalDetectedBpm,
+        isBpmManual: false,
       });
     },
 
@@ -503,6 +530,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
         duration: 0,
         originalBpm: null,
         isBpmDetecting: false,
+        isBpmManual: false,
         isPlaying: false,
         isLooping: false,
         currentTime: 0,
