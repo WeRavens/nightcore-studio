@@ -188,6 +188,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
 
     const { project, audioBlob, artworkBlob } = loaded;
     useEditorStore.getState().setParams(project.params);
+    useEditorStore.getState().clearHistory();
     useVisualizerStore.getState().setConfig({
       ...project.visualizerConfig,
       artworkBlob,

@@ -1,4 +1,4 @@
-import { Activity, Link2, Unlink2, Zap } from 'lucide-react';
+import { Activity, Link2, Redo2, Undo2, Unlink2, Zap } from 'lucide-react';
 import {
   computeTransformedBpm,
   recommendNightcoreSpeed,
@@ -22,6 +22,10 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
   const setSpeed = useEditorStore((state) => state.setSpeed);
   const setPitch = useEditorStore((state) => state.setPitch);
   const toggleLink = useEditorStore((state) => state.toggleLink);
+  const canUndo = useEditorStore((state) => state.canUndo);
+  const canRedo = useEditorStore((state) => state.canRedo);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
 
   const originalBpm = useAudioStore((state) => state.originalBpm);
   const isBpmDetecting = useAudioStore((state) => state.isBpmDetecting);
@@ -60,28 +64,52 @@ export function CoreTransformDeck({ className = '' }: CoreTransformDeckProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          aria-pressed={params.linked}
-          onClick={toggleLink}
-          title={
-            params.linked
-              ? 'Linked (Classic Varispeed) — click to unlink Speed & Pitch'
-              : 'Unlinked (Independent) — click to link Speed & Pitch'
-          }
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE] ${
-            params.linked
-              ? 'border-[#22D3EE]/60 bg-[#2563EB]/20 text-[#22D3EE] shadow-[0_0_16px_rgba(37,99,235,0.2)]'
-              : 'border-[rgba(56,189,248,0.18)] bg-[#111B30] text-[#94A3B8] hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]'
-          }`}
-        >
-          {params.linked ? (
-            <Link2 className="h-3.5 w-3.5" />
-          ) : (
-            <Unlink2 className="h-3.5 w-3.5" />
-          )}
-          <span>{params.linked ? 'Linked' : 'Unlinked'}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={undo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] text-[#94A3B8] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={redo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] text-[#94A3B8] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={params.linked}
+            onClick={toggleLink}
+            title={
+              params.linked
+                ? 'Linked (Classic Varispeed) — click to unlink Speed & Pitch'
+                : 'Unlinked (Independent) — click to link Speed & Pitch'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE] ${
+              params.linked
+                ? 'border-[#22D3EE]/60 bg-[#2563EB]/20 text-[#22D3EE] shadow-[0_0_16px_rgba(37,99,235,0.2)]'
+                : 'border-[rgba(56,189,248,0.18)] bg-[#111B30] text-[#94A3B8] hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]'
+            }`}
+          >
+            {params.linked ? (
+              <Link2 className="h-3.5 w-3.5" />
+            ) : (
+              <Unlink2 className="h-3.5 w-3.5" />
+            )}
+            <span>{params.linked ? 'Linked' : 'Unlinked'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Speed & Pitch Sliders */}

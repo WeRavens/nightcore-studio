@@ -84,16 +84,29 @@ export function EditorView() {
         useUiStore.getState().isExportModalOpen ||
         useUiStore.getState().isShortcutsModalOpen ||
         event.defaultPrevented ||
-        event.repeat ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
+        event.repeat
       ) {
         return;
       }
 
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
       if (isEditableKeyboardTarget(event.target) || isEditableKeyboardTarget(activeEl)) {
+        return;
+      }
+
+      const lower = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (lower === 'z' && !event.shiftKey) {
+          event.preventDefault();
+          useEditorStore.getState().undo();
+        } else if (lower === 'y' || (lower === 'z' && event.shiftKey)) {
+          event.preventDefault();
+          useEditorStore.getState().redo();
+        }
+        return;
+      }
+
+      if (event.altKey) {
         return;
       }
 
@@ -106,7 +119,6 @@ export function EditorView() {
         return;
       }
 
-      const lower = event.key.toLowerCase();
       if (lower === 'b') {
         event.preventDefault();
         useEditorStore.getState().toggleABMode();
