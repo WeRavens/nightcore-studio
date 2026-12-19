@@ -1,6 +1,7 @@
 const BASE64_CHUNK_BYTES = 32766; // Exact multiple of 3 for padding-free chunked btoa encoding.
 const CAPACITOR_WRITE_CHUNK_BYTES = 786432; // 768 KB, exact multiple of 3 for clean Base64 appends.
 const DEFAULT_NATIVE_FILE_NAME = 'nightcore-export';
+let capacitorExportCounter = 0;
 
 interface CapacitorWindow {
   Capacitor?: {
@@ -62,6 +63,39 @@ export function sanitizeNativeFileName(suggestedName: string): string {
     .replace(/^[\s.]+/, '')
     .trim();
   return cleaned.length > 0 ? cleaned : DEFAULT_NATIVE_FILE_NAME;
+}
+
+/**
+ * Builds a collision-free, URL-safe cache filename (`export-<slug>-<timestamp>-<n><ext>`)
+ * without spaces or brackets so Android's `MimeTypeMap.getFileExtensionFromUrl` preserves
+ * the real file extension.
+ */
+function buildCapacitorCacheFileName(suggestedName: string): string {
+  const safeName = sanitizeNativeFileName(suggestedName);
+  const extMatch = /\.[a-z0-9]+$/i.exec(safeName);
+  const ext = extMatch ? extMatch[0].toLowerCase() : '';
+  const rawBase = ext ? safeName.slice(0, -ext.length) : safeName;
+  const slug = rawBase
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '');
+  const baseSlug = slug.length > 0 ? slug : DEFAULT_NATIVE_FILE_NAME;
+  capacitorExportCounter += 1;
+  return `export-${baseSlug}-${Date.now()}-${capacitorExportCounter}${ext}`;
+}
+
+/**
+ * Opens an external URL via Tauri v2's opener plugin when running inside the desktop shell.
+ * Returns `false` on non-Tauri runtimes so callers can keep standard browser navigation.
+ */
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  const { openUrl } = await import('@tauri-apps/plugin-opener');
+  await openUrl(url);
+  return true;
 }
 
 function getDialogFilterName(mimeType: string): string {
@@ -135,34 +169,42 @@ export async function saveWithCapacitor(
     import('@capacitor/share'),
   ]);
 
-  const filePath = `export-${sanitizeNativeFileName(suggestedName)}`;
+  const filePath = buildCapacitorCacheFileName(suggestedName);
 
-  if (blob.size === 0) {
-    await Filesystem.writeFile({
-      path: filePath,
-      data: '',
-      directory: Directory.Cache,
-    });
-  } else {
-    for (let offset = 0; offset < blob.size; offset += CAPACITOR_WRITE_CHUNK_BYTES) {
-      const slice = blob.slice(offset, Math.min(offset + CAPACITOR_WRITE_CHUNK_BYTES, blob.size));
-      const bytes = new Uint8Array(await blobToArrayBuffer(slice));
-      const data = uint8ArrayToBase64(bytes);
+  try {
+    if (blob.size === 0) {
+      await Filesystem.writeFile({
+        path: filePath,
+        data: '',
+        directory: Directory.Cache,
+      });
+    } else {
+      for (let offset = 0; offset < blob.size; offset += CAPACITOR_WRITE_CHUNK_BYTES) {
+        const slice = blob.slice(offset, Math.min(offset + CAPACITOR_WRITE_CHUNK_BYTES, blob.size));
+        const bytes = new Uint8Array(await blobToArrayBuffer(slice));
+        const data = uint8ArrayToBase64(bytes);
 
-      if (offset === 0) {
-        await Filesystem.writeFile({
-          path: filePath,
-          data,
-          directory: Directory.Cache,
-        });
-      } else {
-        await Filesystem.appendFile({
-          path: filePath,
-          data,
-          directory: Directory.Cache,
-        });
+        if (offset === 0) {
+          await Filesystem.writeFile({
+            path: filePath,
+            data,
+            directory: Directory.Cache,
+          });
+        } else {
+          await Filesystem.appendFile({
+            path: filePath,
+            data,
+            directory: Directory.Cache,
+          });
+        }
       }
     }
+  } catch (err) {
+    await Filesystem.deleteFile({
+      path: filePath,
+      directory: Directory.Cache,
+    }).catch(() => {});
+    throw err;
   }
 
   const { uri } = await Filesystem.getUri({

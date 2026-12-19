@@ -7,8 +7,10 @@ import { useUiStore } from '../stores/uiStore';
 const mocks = vi.hoisted(() => ({
   tauriSave: vi.fn(),
   tauriWriteFile: vi.fn(),
+  tauriOpenUrl: vi.fn(),
   capWriteFile: vi.fn(),
   capAppendFile: vi.fn(),
+  capDeleteFile: vi.fn(),
   capGetUri: vi.fn(),
   capShare: vi.fn(),
   statusBarSetStyle: vi.fn(),
@@ -25,11 +27,16 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: mocks.tauriWriteFile,
 }));
 
+vi.mock('@tauri-apps/plugin-opener', () => ({
+  openUrl: mocks.tauriOpenUrl,
+}));
+
 vi.mock('@capacitor/filesystem', () => ({
   Directory: { Cache: 'CACHE' },
   Filesystem: {
     writeFile: mocks.capWriteFile,
     appendFile: mocks.capAppendFile,
+    deleteFile: mocks.capDeleteFile,
     getUri: mocks.capGetUri,
   },
 }));
@@ -58,6 +65,7 @@ vi.mock('@capacitor/app', () => ({
 import {
   isCapacitorNative,
   isTauriRuntime,
+  openExternalUrl,
   sanitizeNativeFileName,
   saveWithCapacitor,
   saveWithTauri,
@@ -144,10 +152,11 @@ describe('nativeBridge & mobileLifecycle', () => {
 
     mocks.capWriteFile.mockResolvedValue({ uri: 'file:///cache/export-track.mp3' });
     mocks.capAppendFile.mockResolvedValue(undefined);
+    mocks.capDeleteFile.mockResolvedValue(undefined);
     mocks.capGetUri.mockResolvedValue({ uri: 'file:///cache/export-track.mp3' });
     mocks.capShare.mockResolvedValue({ activityType: 'com.android.save' });
 
-    const outcome = await saveWithCapacitor(blob, '../track.mp3', 'audio/mpeg');
+    const outcome = await saveWithCapacitor(blob, '../My Track [Nightcore].mp3', 'audio/mpeg');
     expect(outcome).toBe('download');
 
     expect(mocks.capWriteFile).toHaveBeenCalledTimes(1);
@@ -155,9 +164,10 @@ describe('nativeBridge & mobileLifecycle', () => {
     const firstArg = mocks.capWriteFile.mock.calls[0][0];
     const secondArg = mocks.capAppendFile.mock.calls[0][0];
     expect(firstArg.directory).toBe('CACHE');
-    expect(firstArg.path).toBe('export-track.mp3');
+    expect(firstArg.path).toMatch(/^export-my-track-nightcore-\d+-\d+\.mp3$/);
+    expect(firstArg.path).not.toMatch(/[\s[\]]/);
     expect(secondArg.directory).toBe('CACHE');
-    expect(secondArg.path).toBe('export-track.mp3');
+    expect(secondArg.path).toBe(firstArg.path);
 
     const reconstructed = Buffer.concat([
       Buffer.from(firstArg.data, 'base64'),
@@ -166,28 +176,63 @@ describe('nativeBridge & mobileLifecycle', () => {
     expect(Buffer.compare(reconstructed, Buffer.from(bytes))).toBe(0);
 
     expect(mocks.capGetUri).toHaveBeenCalledWith({
-      path: 'export-track.mp3',
+      path: firstArg.path,
       directory: 'CACHE',
     });
     expect(mocks.capShare).toHaveBeenCalledWith({
-      title: '../track.mp3',
+      title: '../My Track [Nightcore].mp3',
       url: 'file:///cache/export-track.mp3',
       dialogTitle: 'Save or Share Export',
     });
 
-    // Cancellation from native share sheet resolves cleanly as 'cancelled'
+    // Cancellation from native share sheet resolves cleanly as 'cancelled' with unique cache name
     mocks.capShare.mockRejectedValueOnce(new Error('Share canceled by user'));
     const cancelledOutcome = await saveWithCapacitor(
       new Blob([new Uint8Array(0)]),
-      'empty.wav',
-      'audio/wav',
+      'My Track [Nightcore].mp3',
+      'audio/mpeg',
     );
     expect(cancelledOutcome).toBe('cancelled');
-    expect(mocks.capWriteFile).toHaveBeenLastCalledWith({
-      path: 'export-empty.wav',
-      data: '',
+    const secondWriteArg = mocks.capWriteFile.mock.calls[1][0];
+    expect(secondWriteArg.directory).toBe('CACHE');
+    expect(secondWriteArg.data).toBe('');
+    expect(secondWriteArg.path).toMatch(/^export-my-track-nightcore-\d+-\d+\.mp3$/);
+    expect(secondWriteArg.path).not.toBe(firstArg.path);
+  });
+
+  it('deletes partial Capacitor cache file when chunked append fails', async () => {
+    const size = 786_432 + 256;
+    const blob = new Blob([new Uint8Array(size)], { type: 'audio/wav' });
+
+    mocks.capWriteFile.mockResolvedValueOnce({ uri: 'file:///cache/partial.wav' });
+    mocks.capAppendFile.mockRejectedValueOnce(new Error('Disk full'));
+    mocks.capDeleteFile.mockRejectedValueOnce(new Error('Cleanup failed'));
+
+    await expect(saveWithCapacitor(blob, 'Long Mix [Nightcore].wav', 'audio/wav')).rejects.toThrow(
+      'Disk full',
+    );
+
+    const writtenPath = mocks.capWriteFile.mock.calls[0][0].path;
+    expect(writtenPath).toMatch(/^export-long-mix-nightcore-\d+-\d+\.wav$/);
+    expect(mocks.capDeleteFile).toHaveBeenCalledWith({
+      path: writtenPath,
       directory: 'CACHE',
     });
+    expect(mocks.capShare).not.toHaveBeenCalled();
+  });
+
+  it('opens external URLs via Tauri opener only when inside Tauri runtime', async () => {
+    expect(await openExternalUrl('https://nightcore.weravens.com/privacy.html')).toBe(false);
+    expect(mocks.tauriOpenUrl).not.toHaveBeenCalled();
+
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      configurable: true,
+      value: {},
+    });
+    mocks.tauriOpenUrl.mockResolvedValueOnce(undefined);
+
+    expect(await openExternalUrl('https://nightcore.weravens.com/privacy.html')).toBe(true);
+    expect(mocks.tauriOpenUrl).toHaveBeenCalledWith('https://nightcore.weravens.com/privacy.html');
   });
 
   it('saves via Tauri dialog + fs and returns cancelled when user closes dialog', async () => {

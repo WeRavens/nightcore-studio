@@ -26,7 +26,7 @@ Seluruh platform tetap berbagi **satu codebase React + TypeScript + Vite**.
 | **Package / Bundle ID** | `com.weravens.nightcorestudio` |
 | **Initial Version** | `1.0.0` (`package.json` dinaikkan ke `1.0.0`; `versionCode = 1`, override via env `ANDROID_VERSION_CODE` / `ANDROID_VERSION_NAME`) |
 | **Android Output** | Signed Android App Bundle (`.aab` via `bundleRelease`) |
-| **Android SDK** | `minSdk = 26` (Android 8.0+, default Capacitor 9), `compileSdk = 36` / `targetSdk = 36` (Android 16 — memenuhi syarat Google Play Store per Agustus 2026) |
+| **Android SDK** | `minSdk = 26` (Android 8.0+, default Capacitor 9), `compileSdk = 37` / `targetSdk = 37` (default Capacitor 9 — memenuhi syarat Google Play Store per Agustus 2026) |
 | **Node.js Toolchain** | Node.js `24` (syarat Capacitor 9; lokal sudah `v24.15.0`) |
 | **Desktop Output** | Windows (`.msi` / `.exe`, unsigned untuk v1) & Linux (`.AppImage` / `.deb`) via Tauri v2 |
 | **Privacy Policy URL** | `https://nightcore.weravens.com/privacy.html` (kontak resmi: `WeRavens` / `dev.weravens@gmail.com`) |

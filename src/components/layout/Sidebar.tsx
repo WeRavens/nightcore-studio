@@ -11,7 +11,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { isCapacitorNative, isTauriRuntime } from '../../platform/nativeBridge';
+import { isCapacitorNative, isTauriRuntime, openExternalUrl } from '../../platform/nativeBridge';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { NavRoute } from '../../types/studio';
@@ -80,7 +80,7 @@ export function Sidebar({
 
       <aside
         aria-label="Studio sidebar"
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-[rgba(56,189,248,0.14)] bg-[#0B1222] text-[#F1F5F9] transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+        className={`safe-area-sidebar fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-[rgba(56,189,248,0.14)] bg-[#0B1222] text-[#F1F5F9] transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           isMobileOpen
             ? 'visible translate-x-0 shadow-[0_0_40px_rgba(5,8,17,0.85)]'
             : 'invisible -translate-x-full lg:visible'
@@ -215,6 +215,18 @@ export function Sidebar({
               href={isNative ? 'https://nightcore.weravens.com/privacy.html' : '/privacy.html'}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => {
+                if (isTauriRuntime()) {
+                  event.preventDefault();
+                  void openExternalUrl('https://nightcore.weravens.com/privacy.html').catch(() => {
+                    window.open(
+                      'https://nightcore.weravens.com/privacy.html',
+                      '_blank',
+                      'noopener,noreferrer',
+                    );
+                  });
+                }
+              }}
               className="text-[11px] font-medium text-[#94A3B8] transition hover:text-[#22D3EE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE]"
             >
               Privacy Policy

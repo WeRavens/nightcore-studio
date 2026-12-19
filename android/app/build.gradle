@@ -25,7 +25,12 @@ def releaseKeystoreFile = (releaseKeystorePath != null && releaseKeystorePath.tr
 def releaseStorePassword = keystoreProperties.getProperty('storePassword') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def releaseKeyAlias = keystoreProperties.getProperty('keyAlias') ?: System.getenv('ANDROID_KEY_ALIAS')
 def releaseKeyPassword = keystoreProperties.getProperty('keyPassword') ?: System.getenv('ANDROID_KEY_PASSWORD')
-def hasReleaseSigning = releaseKeystoreFile != null && releaseKeystoreFile.exists()
+def hasReleaseSigning =
+    releaseKeystoreFile != null &&
+    releaseKeystoreFile.exists() &&
+    releaseStorePassword != null && !releaseStorePassword.trim().isEmpty() &&
+    releaseKeyAlias != null && !releaseKeyAlias.trim().isEmpty() &&
+    releaseKeyPassword != null && !releaseKeyPassword.trim().isEmpty()
 
 android {
     namespace = "com.weravens.nightcorestudio"
