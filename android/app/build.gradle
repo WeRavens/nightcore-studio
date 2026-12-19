@@ -16,9 +16,9 @@ if (keystorePropertiesFile.exists()) {
 }
 
 def rawVersionCode = project.findProperty('androidVersionCode') ?: System.getenv('ANDROID_VERSION_CODE')
-def dynamicVersionCode = (rawVersionCode != null && rawVersionCode.toString().trim()) ? rawVersionCode.toString().trim().toInteger() : 3
+def dynamicVersionCode = (rawVersionCode != null && rawVersionCode.toString().trim()) ? rawVersionCode.toString().trim().toInteger() : 4
 def rawVersionName = project.findProperty('androidVersionName') ?: System.getenv('ANDROID_VERSION_NAME')
-def dynamicVersionName = (rawVersionName != null && rawVersionName.toString().trim()) ? rawVersionName.toString().trim() : '1.2.0'
+def dynamicVersionName = (rawVersionName != null && rawVersionName.toString().trim()) ? rawVersionName.toString().trim() : '2.0.0'
 
 def releaseKeystorePath = keystoreProperties.getProperty('storeFile') ?: System.getenv('ANDROID_KEYSTORE_PATH')
 def releaseKeystoreFile = (releaseKeystorePath != null && releaseKeystorePath.trim()) ? rootProject.file(releaseKeystorePath.trim()) : null
