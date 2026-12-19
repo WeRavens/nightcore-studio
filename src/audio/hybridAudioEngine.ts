@@ -12,6 +12,29 @@ import { DEFAULT_EDITOR_PARAMS } from './presets';
 
 export type ABMode = 'A' | 'B';
 
+export interface OutputMeterLevels {
+  leftPeakDb: number;
+  rightPeakDb: number;
+  rmsDb: number;
+  clipping: boolean;
+}
+
+const METER_FLOOR_DB = -60;
+const METER_CLIP_DB = -0.5;
+const METER_BUFFER_SIZE = 1024;
+
+/** Convert a linear amplitude (`0..∞`) to dBFS, clamped to `[floorDb, 12]`. */
+export function linearToDb(linear: number, floorDb = METER_FLOOR_DB): number {
+  if (!Number.isFinite(linear) || linear <= 0) {
+    return floorDb;
+  }
+  const db = 20 * Math.log10(linear);
+  if (!Number.isFinite(db) || db <= floorDb) {
+    return floorDb;
+  }
+  return Math.min(12, db);
+}
+
 export interface HybridAudioEngineOptions {
   context?: AudioContext;
   createContext?: () => AudioContext;
@@ -76,6 +99,9 @@ export class HybridAudioEngine {
   private soundTouchNodeCtor: typeof SoundTouchNode | null = null;
   private frequencyBuffer: Uint8Array<ArrayBuffer> | null = null;
   private timeDomainBuffer: Uint8Array<ArrayBuffer> | null = null;
+  private meterLeftBuffer: Float32Array<ArrayBuffer> | null = null;
+  private meterRightBuffer: Float32Array<ArrayBuffer> | null = null;
+  private meterByteBuffer: Uint8Array<ArrayBuffer> | null = null;
   private onEndedCallback: (() => void) | null = null;
 
   constructor(options: HybridAudioEngineOptions = {}) {
@@ -434,6 +460,91 @@ export class HybridAudioEngine {
       output.fill(128);
     }
     return output;
+  }
+
+  /**
+   * Read post-limiter stereo L/R sample peak dBFS, combined RMS dB, and clipping state
+   * using preallocated buffers for zero per-frame garbage collection.
+   */
+  getOutputLevels(): OutputMeterLevels {
+    if (!this.isPlaying || !this.chain) {
+      return {
+        leftPeakDb: METER_FLOOR_DB,
+        rightPeakDb: METER_FLOOR_DB,
+        rmsDb: METER_FLOOR_DB,
+        clipping: false,
+      };
+    }
+
+    const { leftAnalyser, rightAnalyser, analyser } = this.chain;
+    const readChannelStats = (
+      node: AnalyserNode | null,
+      target: Float32Array<ArrayBuffer>,
+    ): { peak: number; sumSq: number; count: number } => {
+      if (!node) {
+        return { peak: 0, sumSq: 0, count: 0 };
+      }
+      const len = Math.min(target.length, node.fftSize || target.length);
+      if (typeof node.getFloatTimeDomainData === 'function') {
+        node.getFloatTimeDomainData(target);
+      } else if (typeof node.getByteTimeDomainData === 'function') {
+        if (!this.meterByteBuffer || this.meterByteBuffer.length < len) {
+          this.meterByteBuffer = new Uint8Array(new ArrayBuffer(len));
+        }
+        node.getByteTimeDomainData(this.meterByteBuffer);
+        for (let i = 0; i < len; i++) {
+          target[i] = (this.meterByteBuffer[i] - 128) / 128;
+        }
+      } else {
+        return { peak: 0, sumSq: 0, count: 0 };
+      }
+
+      let peak = 0;
+      let sumSq = 0;
+      for (let i = 0; i < len; i++) {
+        const s = target[i];
+        const abs = s < 0 ? -s : s;
+        if (abs > peak) {
+          peak = abs;
+        }
+        sumSq += s * s;
+      }
+      return { peak, sumSq, count: len };
+    };
+
+    if (!this.meterLeftBuffer || this.meterLeftBuffer.length < METER_BUFFER_SIZE) {
+      this.meterLeftBuffer = new Float32Array(new ArrayBuffer(METER_BUFFER_SIZE * 4));
+    }
+    if (!this.meterRightBuffer || this.meterRightBuffer.length < METER_BUFFER_SIZE) {
+      this.meterRightBuffer = new Float32Array(new ArrayBuffer(METER_BUFFER_SIZE * 4));
+    }
+
+    if (leftAnalyser && rightAnalyser) {
+      const leftStats = readChannelStats(leftAnalyser, this.meterLeftBuffer);
+      const rightStats = readChannelStats(rightAnalyser, this.meterRightBuffer);
+      const leftPeakDb = linearToDb(leftStats.peak);
+      const rightPeakDb = linearToDb(rightStats.peak);
+      const totalCount = leftStats.count + rightStats.count;
+      const rms = totalCount > 0 ? Math.sqrt((leftStats.sumSq + rightStats.sumSq) / totalCount) : 0;
+      const rmsDb = linearToDb(rms);
+      return {
+        leftPeakDb,
+        rightPeakDb,
+        rmsDb,
+        clipping: Math.max(leftPeakDb, rightPeakDb) >= METER_CLIP_DB,
+      };
+    }
+
+    const monoStats = readChannelStats(analyser, this.meterLeftBuffer);
+    const peakDb = linearToDb(monoStats.peak);
+    const rms = monoStats.count > 0 ? Math.sqrt(monoStats.sumSq / monoStats.count) : 0;
+    const rmsDb = linearToDb(rms);
+    return {
+      leftPeakDb: peakDb,
+      rightPeakDb: peakDb,
+      rmsDb,
+      clipping: peakDb >= METER_CLIP_DB,
+    };
   }
 
   /** Stop playback, disconnect nodes, and close the `AudioContext`. */
