@@ -43,6 +43,17 @@ export interface LoopRegion {
   endSec: number;
 }
 
+export type MusicalKeyMode = 'major' | 'minor';
+
+export interface DetectedMusicalKey {
+  rootIndex: number; // 0 = C .. 11 = B
+  mode: MusicalKeyMode;
+  label: string; // e.g. 'A Minor', 'C Major'
+  shortLabel: string; // e.g. 'Am', 'C'
+  camelot: string; // e.g. '8A', '8B'
+  confidence: number; // 0..1
+}
+
 export type AudioExportFormat = 'mp3' | 'wav' | 'flac';
 
 export type SampleRateOption = 44100 | 48000;
@@ -60,6 +71,8 @@ export interface EditorParams {
   reverbDecay: number;
   eqEnabled: boolean;
   eqBands: [number, number, number, number, number];
+  stereoWidth?: number;
+  formantShift?: number;
   activePresetId: string | null;
 }
 

@@ -3,6 +3,7 @@ import { Power, RotateCcw, Sliders } from 'lucide-react';
 import { useEditorStore } from '../../stores/editorStore';
 import { DEFAULT_EQ_FREQUENCIES } from '../../types/studio';
 import { formatSignedNumber } from '../layout/studioFormatters';
+import { MasterOutputMeter } from './MasterOutputMeter';
 import { StudioSlider } from './StudioSlider';
 
 export interface ToneAndEqDeckProps {
@@ -29,11 +30,28 @@ export function ToneAndEqDeck({ className = '' }: ToneAndEqDeckProps) {
   const setTreble = useEditorStore((state) => state.setTreble);
   const setReverbMix = useEditorStore((state) => state.setReverbMix);
   const setReverbDecay = useEditorStore((state) => state.setReverbDecay);
+  const setStereoWidth = useEditorStore((state) => state.setStereoWidth);
+  const setFormantShift = useEditorStore((state) => state.setFormantShift);
   const setEqBand = useEditorStore((state) => state.setEqBand);
   const toggleEqBypass = useEditorStore((state) => state.toggleEqBypass);
   const resetEq = useEditorStore((state) => state.resetEq);
 
   const isEqBypassed = !params.eqEnabled;
+  const stereoWidth = params.stereoWidth ?? 100;
+  const formantShift = params.formantShift ?? 0;
+
+  const stereoWidthLabel =
+    stereoWidth === 0
+      ? 'Mono'
+      : stereoWidth > 100
+        ? `${Math.round(stereoWidth)}% Wide`
+        : `${Math.round(stereoWidth)}%`;
+  const formantLabel =
+    formantShift === 0
+      ? 'Natural'
+      : formantShift > 0
+        ? `+${Math.round(formantShift)} Bright`
+        : `${Math.round(formantShift)} Deep`;
 
   return (
     <div className={`space-y-5 ${className}`.trim()}>
@@ -57,6 +75,8 @@ export function ToneAndEqDeck({ className = '' }: ToneAndEqDeckProps) {
         </div>
 
         <div className="space-y-4 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#111B30] p-4">
+          <MasterOutputMeter />
+
           <StudioSlider
             label="Volume"
             sublabel="0% – 150%"
@@ -111,6 +131,32 @@ export function ToneAndEqDeck({ className = '' }: ToneAndEqDeckProps) {
               step={0.1}
               displayValue={`${params.reverbDecay.toFixed(1)}s`}
               onChange={setReverbDecay}
+            />
+          </div>
+
+          {/* Pro Audio Shaper: Stereo Width & Vocal Formant */}
+          <div className="grid grid-cols-1 gap-4 border-t border-[rgba(56,189,248,0.1)] pt-3 sm:grid-cols-2">
+            <StudioSlider
+              label="Stereo Width"
+              ariaLabel="Stereo Width"
+              sublabel="Mid/Side"
+              value={stereoWidth}
+              min={0}
+              max={200}
+              step={5}
+              displayValue={stereoWidthLabel}
+              onChange={setStereoWidth}
+            />
+            <StudioSlider
+              label="Vocal Formant"
+              ariaLabel="Vocal Formant"
+              sublabel="Character"
+              value={formantShift}
+              min={-100}
+              max={100}
+              step={5}
+              displayValue={formantLabel}
+              onChange={setFormantShift}
             />
           </div>
         </div>

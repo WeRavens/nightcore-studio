@@ -7,7 +7,7 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isInteger(n) && n >= 2 && (n & (n - 1)) === 0;
 }
 
-function getHannWindow(fftSize: number): Float32Array {
+export function getHannWindow(fftSize: number): Float32Array {
   const cached = hannWindowCache.get(fftSize);
   if (cached) {
     return cached;
@@ -20,7 +20,7 @@ function getHannWindow(fftSize: number): Float32Array {
   return window;
 }
 
-function fftInPlace(re: Float32Array, im: Float32Array): void {
+export function fftInPlace(re: Float32Array, im: Float32Array): void {
   const n = re.length;
 
   // Bit-reversal permutation.

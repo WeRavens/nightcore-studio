@@ -1,4 +1,6 @@
+import type { DetectedMusicalKey } from '../types/studio';
 import { detectBpmFromPcm } from './bpmDetector';
+import { detectMusicalKeyFromPcm } from './keyDetector';
 
 export interface BpmWorkerRequest {
   monoSamples: Float32Array;
@@ -7,6 +9,7 @@ export interface BpmWorkerRequest {
 
 export interface BpmWorkerResponse {
   bpm: number | null;
+  musicalKey: DetectedMusicalKey | null;
 }
 
 interface WorkerScope {
@@ -14,10 +17,11 @@ interface WorkerScope {
   postMessage: (message: BpmWorkerResponse) => void;
 }
 
-/** Handle a BPM worker payload directly (usable in both Worker scope and tests). */
+/** Handle a BPM & Key worker payload directly (usable in both Worker scope and tests). */
 export function processBpmWorkerRequest(request: BpmWorkerRequest): BpmWorkerResponse {
   const bpm = detectBpmFromPcm(request.monoSamples, request.sampleRate);
-  return { bpm };
+  const musicalKey = detectMusicalKeyFromPcm(request.monoSamples, request.sampleRate);
+  return { bpm, musicalKey };
 }
 
 if (typeof window === 'undefined' && typeof self !== 'undefined') {

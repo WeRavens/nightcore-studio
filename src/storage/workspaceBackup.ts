@@ -115,7 +115,7 @@ function isQuotaExceededError(err: unknown, visited = new Set<unknown>()): boole
 
 function sanitizeEditorParams(raw: Partial<EditorParams> | undefined): EditorParams {
   const eqRaw = Array.isArray(raw?.eqBands) ? raw.eqBands : DEFAULT_EDITOR_PARAMS.eqBands;
-  return {
+  const sanitized: EditorParams = {
     linked: typeof raw?.linked === 'boolean' ? raw.linked : DEFAULT_EDITOR_PARAMS.linked,
     speed: clamp(raw?.speed, 0.5, 2.0, DEFAULT_EDITOR_PARAMS.speed),
     pitchSemitones: clamp(raw?.pitchSemitones, -12, 12, DEFAULT_EDITOR_PARAMS.pitchSemitones),
@@ -134,6 +134,13 @@ function sanitizeEditorParams(raw: Partial<EditorParams> | undefined): EditorPar
     ],
     activePresetId: typeof raw?.activePresetId === 'string' ? raw.activePresetId : null,
   };
+  if (typeof raw?.stereoWidth === 'number' && Number.isFinite(raw.stereoWidth)) {
+    sanitized.stereoWidth = clamp(raw.stereoWidth, 0, 200, 100);
+  }
+  if (typeof raw?.formantShift === 'number' && Number.isFinite(raw.formantShift)) {
+    sanitized.formantShift = clamp(raw.formantShift, -100, 100, 0);
+  }
+  return sanitized;
 }
 
 function sanitizeVisualizerConfig(raw: Partial<VisualizerConfig> | undefined): VisualizerConfig {
@@ -273,7 +280,7 @@ export async function exportWorkspaceBackupBlob(): Promise<Blob> {
 
   const manifest: WorkspaceBackupManifest = {
     schemaVersion: WORKSPACE_BACKUP_SCHEMA_VERSION,
-    appVersion: '1.2.0',
+    appVersion: '2.0.0',
     exportedAt: Date.now(),
     projects,
     customPresets,

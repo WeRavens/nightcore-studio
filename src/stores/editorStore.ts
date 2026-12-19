@@ -24,6 +24,8 @@ export interface EditorState {
   setReverbMix: (reverbMix: number) => void;
   setReverbDecay: (reverbDecay: number) => void;
   setEqBand: (index: number, gainDb: number) => void;
+  setStereoWidth: (widthPercent: number) => void;
+  setFormantShift: (shift: number) => void;
   toggleEqBypass: () => void;
   resetEq: () => void;
   applyPreset: (presetOrId: string | PresetDefinition | CustomPresetRecord) => void;
@@ -58,6 +60,8 @@ function areParamsEqual(a: EditorParams, b: EditorParams): boolean {
     a.reverbMix === b.reverbMix &&
     a.reverbDecay === b.reverbDecay &&
     a.eqEnabled === b.eqEnabled &&
+    (a.stereoWidth ?? 100) === (b.stereoWidth ?? 100) &&
+    (a.formantShift ?? 0) === (b.formantShift ?? 0) &&
     a.activePresetId === b.activePresetId &&
     a.eqBands[0] === b.eqBands[0] &&
     a.eqBands[1] === b.eqBands[1] &&
@@ -81,7 +85,7 @@ function roundLinkedPitch(speed: number): number {
 
 /** Return a deep-cloned `EditorParams` object so preset arrays are never mutated. */
 export function cloneEditorParams(params: EditorParams): EditorParams {
-  return {
+  const cloned: EditorParams = {
     ...params,
     speed: clampSpeed(params.speed),
     pitchSemitones: params.linked
@@ -101,6 +105,13 @@ export function cloneEditorParams(params: EditorParams): EditorParams {
       clampRange(params.eqBands[4], -12, 12, 0),
     ],
   };
+  if (params.stereoWidth !== undefined) {
+    cloned.stereoWidth = clampRange(params.stereoWidth, 0, 200, 100);
+  }
+  if (params.formantShift !== undefined) {
+    cloned.formantShift = clampRange(params.formantShift, -100, 100, 0);
+  }
+  return cloned;
 }
 
 function syncEngineParams(params: EditorParams): void {
@@ -303,6 +314,30 @@ export const useEditorStore = create<EditorState>()((set, get) => {
           activePresetId: null,
         },
         `eq-${index}`,
+      );
+    },
+
+    setStereoWidth: (widthPercent) => {
+      const current = get().params;
+      commitParams(
+        {
+          ...current,
+          stereoWidth: clampRange(widthPercent, 0, 200, current.stereoWidth ?? 100),
+          activePresetId: null,
+        },
+        'stereoWidth',
+      );
+    },
+
+    setFormantShift: (shift) => {
+      const current = get().params;
+      commitParams(
+        {
+          ...current,
+          formantShift: clampRange(shift, -100, 100, current.formantShift ?? 0),
+          activePresetId: null,
+        },
+        'formantShift',
       );
     },
 
