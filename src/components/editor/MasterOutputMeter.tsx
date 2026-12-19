@@ -4,7 +4,8 @@ import { useAudioStore } from '../../stores/audioStore';
 
 const FLOOR_DB = -60;
 const PEAK_HOLD_MS = 1200;
-const PEAK_DECAY_DB_PER_FRAME = 0.5;
+const PEAK_DECAY_DB_PER_SEC = 24;
+const CLIP_LATCH_MS = 2000;
 
 function dbToPercent(db: number): number {
   if (!Number.isFinite(db) || db <= FLOOR_DB) {
@@ -51,6 +52,8 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
     rightDb: FLOOR_DB,
     leftAt: 0,
     rightAt: 0,
+    clipUntil: 0,
+    lastFrameMs: 0,
   });
 
   useEffect(() => {
@@ -60,6 +63,8 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
         rightDb: FLOOR_DB,
         leftAt: 0,
         rightAt: 0,
+        clipUntil: 0,
+        lastFrameMs: 0,
       };
       setLevels(IDLE_SNAPSHOT);
       return;
@@ -75,20 +80,29 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
 
       const raw = getAudioEngine().getOutputLevels();
       const hold = holdRef.current;
+      const dtSec =
+        hold.lastFrameMs > 0 ? Math.min(0.2, Math.max(0, (nowMs - hold.lastFrameMs) / 1000)) : 0;
+      hold.lastFrameMs = nowMs;
+      const decayDb = PEAK_DECAY_DB_PER_SEC * dtSec;
 
       if (raw.leftPeakDb >= hold.leftDb) {
         hold.leftDb = raw.leftPeakDb;
         hold.leftAt = nowMs;
       } else if (nowMs - hold.leftAt > PEAK_HOLD_MS) {
-        hold.leftDb = Math.max(raw.leftPeakDb, hold.leftDb - PEAK_DECAY_DB_PER_FRAME);
+        hold.leftDb = Math.max(raw.leftPeakDb, hold.leftDb - decayDb);
       }
 
       if (raw.rightPeakDb >= hold.rightDb) {
         hold.rightDb = raw.rightPeakDb;
         hold.rightAt = nowMs;
       } else if (nowMs - hold.rightAt > PEAK_HOLD_MS) {
-        hold.rightDb = Math.max(raw.rightPeakDb, hold.rightDb - PEAK_DECAY_DB_PER_FRAME);
+        hold.rightDb = Math.max(raw.rightPeakDb, hold.rightDb - decayDb);
       }
+
+      if (raw.clipping) {
+        hold.clipUntil = nowMs + CLIP_LATCH_MS;
+      }
+      const clippingLatched = raw.clipping || nowMs < hold.clipUntil;
 
       setLevels({
         leftPeakDb: raw.leftPeakDb,
@@ -96,7 +110,7 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
         rmsDb: raw.rmsDb,
         holdLeftDb: hold.leftDb,
         holdRightDb: hold.rightDb,
-        clipping: raw.clipping,
+        clipping: clippingLatched,
       });
 
       if (typeof requestAnimationFrame === 'function') {
@@ -131,6 +145,7 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
       aria-valuemin={FLOOR_DB}
       aria-valuemax={0}
       aria-valuenow={Math.round(Math.min(0, Math.max(FLOOR_DB, peakMaxDb)))}
+      aria-valuetext={formatDbLabel(peakMaxDb)}
       className={`space-y-2 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#050811]/80 px-3.5 py-2.5 ${className}`.trim()}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -173,9 +188,9 @@ export function MasterOutputMeter({ className = '' }: { className?: string }) {
             </span>
             <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#111B30]">
               <div
-                className="h-full rounded-full transition-[width] duration-75"
+                className="h-full w-full origin-left rounded-full"
                 style={{
-                  width: `${channel.pct}%`,
+                  transform: `scaleX(${(channel.pct / 100).toFixed(3)})`,
                   background:
                     'linear-gradient(to right, #2563EB 0%, #22D3EE 70%, #F59E0B 90%, #EF4444 100%)',
                 }}

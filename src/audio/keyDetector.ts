@@ -233,7 +233,7 @@ export function transposeMusicalKey(
   const nextRoot = normalizePitchClass(key.rootIndex + semitoneShift);
   return {
     key: buildMusicalKey(nextRoot, key.mode, key.confidence),
-    semitoneShift,
+    semitoneShift: semitoneShift === 0 ? 0 : semitoneShift,
     centsRemainder: centsRemainder === 0 ? 0 : centsRemainder,
   };
 }

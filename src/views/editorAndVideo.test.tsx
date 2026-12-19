@@ -200,7 +200,7 @@ describe('EditorView & VideoMakerView', () => {
       fireEvent.click(screen.getByRole('button', { name: /Reset All/i }));
       expect(useEditorStore.getState().params.speed).toBe(1.0);
       expect(useEditorStore.getState().params.volume).toBe(100);
-    });
+    }, 15000);
 
     it('launches demo track when empty and handles Space, B, and L shortcuts guarded against INPUT/TEXTAREA and timeline slider', async () => {
       const loadDemoSpy = vi

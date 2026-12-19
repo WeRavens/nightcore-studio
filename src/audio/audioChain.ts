@@ -121,7 +121,7 @@ function setAudioParam(param: AudioParam, targetValue: number, currentTime?: num
 
 /**
  * Create the shared Nightcore Studio Web Audio effect chain:
- * Input -> Bass -> Treble -> 5-Band EQ -> Dry/Wet Reverb -> Master Volume -> Soft Limiter -> [Analyser].
+ * Input -> Bass -> Treble -> Formant -> 5-Band EQ -> [Mid/Side Widener] -> Dry/Wet Reverb -> Master Volume -> Soft Limiter -> [Analyser + L/R Meters].
  */
 export function createEffectChain(
   ctx: BaseAudioContext,
@@ -220,6 +220,14 @@ export function createEffectChain(
 
   let reverbFeed: AudioNode = postEq;
   if (hasSplitterMerger) {
+    // Explicit 2-channel speakers upmix ensures mono inputs duplicate to [M, M]
+    // instead of hard-panning left through ChannelSplitterNode(2).
+    const stereoUpmix = ctx.createGain();
+    stereoUpmix.gain.value = 1;
+    stereoUpmix.channelCount = 2;
+    stereoUpmix.channelCountMode = 'explicit';
+    stereoUpmix.channelInterpretation = 'speakers';
+
     const splitter = ctx.createChannelSplitter(2);
     const merger = ctx.createChannelMerger(2);
     msLL = ctx.createGain();
@@ -231,7 +239,8 @@ export function createEffectChain(
     msLR.gain.value = 0;
     msRL.gain.value = 0;
 
-    postEq.connect(splitter);
+    postEq.connect(stereoUpmix);
+    stereoUpmix.connect(splitter);
     splitter.connect(msLL, 0);
     splitter.connect(msLR, 0);
     splitter.connect(msRL, 1);
@@ -258,6 +267,12 @@ export function createEffectChain(
     limiter.connect(analyser);
     output = analyser;
     if (hasSplitterMerger) {
+      const meterUpmix = ctx.createGain();
+      meterUpmix.gain.value = 1;
+      meterUpmix.channelCount = 2;
+      meterUpmix.channelCountMode = 'explicit';
+      meterUpmix.channelInterpretation = 'speakers';
+
       const meterSplitter = ctx.createChannelSplitter(2);
       leftAnalyser = ctx.createAnalyser();
       rightAnalyser = ctx.createAnalyser();
@@ -265,7 +280,8 @@ export function createEffectChain(
       rightAnalyser.fftSize = 1024;
       leftAnalyser.smoothingTimeConstant = 0.6;
       rightAnalyser.smoothingTimeConstant = 0.6;
-      limiter.connect(meterSplitter);
+      limiter.connect(meterUpmix);
+      meterUpmix.connect(meterSplitter);
       meterSplitter.connect(leftAnalyser, 0);
       meterSplitter.connect(rightAnalyser, 1);
     }

@@ -309,7 +309,10 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       });
       if (knownKey === null && options.buffer.length >= 2048) {
         const monoSamples = mixBufferToMono(options.buffer);
-        const detectedKey = detectMusicalKeyFromPcm(monoSamples, options.buffer.sampleRate);
+        const { musicalKey: detectedKey } = await detectBpmAndKeyWithWorkerOrFallback(
+          monoSamples,
+          options.buffer.sampleRate,
+        );
         if (gen === loadGeneration && detectedKey) {
           set({
             originalKey: detectedKey,
@@ -324,7 +327,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       ...basePatch,
       originalBpm: null,
       originalKey: null,
-      originalDetectedKey: null,
+      ...(options.isBufferModified ? {} : { originalDetectedKey: null }),
       isBpmDetecting: true,
       isBpmManual: false,
     });
@@ -500,7 +503,11 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       if (!Number.isFinite(bpm)) {
         return;
       }
-      terminateActiveBpmWorker();
+      // Keep an in-flight worker alive so musical key detection still finishes;
+      // isBpmManual guards against overwriting the user's manual BPM.
+      if (get().originalKey !== null) {
+        terminateActiveBpmWorker();
+      }
       set({
         originalBpm: clampManualBpm(bpm),
         isBpmManual: true,

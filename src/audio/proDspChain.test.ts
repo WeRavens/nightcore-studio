@@ -51,6 +51,14 @@ describe('Pro Audio DSP: Mid/Side Stereo Widener & Vocal Formant Shaper', () => 
     expect(chain.leftAnalyser).not.toBeNull();
     expect(chain.rightAnalyser).not.toBeNull();
 
+    const gainNodes = (ctx.createGain as ReturnType<typeof vi.fn>).mock.results.map(
+      (r) => r.value as { channelCount?: number; channelCountMode?: string; channelInterpretation?: string },
+    );
+    const upmixNodes = gainNodes.filter(
+      (g) => g.channelCount === 2 && g.channelCountMode === 'explicit' && g.channelInterpretation === 'speakers',
+    );
+    expect(upmixNodes.length).toBeGreaterThanOrEqual(2);
+
     // Mono (0%) => L_out = 0.5*L + 0.5*R
     applyParamsToChain(chain, { ...DEFAULT_EDITOR_PARAMS, stereoWidth: 0 }, false);
     expect(chain.msLL!.gain.value).toBeCloseTo(0.5, 4);
