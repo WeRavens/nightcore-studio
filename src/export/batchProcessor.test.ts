@@ -156,7 +156,9 @@ describe('batchProcessor', () => {
       { id: 'track-2', status: 'done' },
     ]);
 
-    expect(progressValues).toEqual([0.5, 1]);
+    expect(progressValues.length).toBeGreaterThanOrEqual(2);
+    expect(progressValues).toContain(0.5);
+    expect(progressValues[progressValues.length - 1]).toBe(1);
     for (let i = 1; i < progressValues.length; i++) {
       expect(progressValues[i]).toBeGreaterThanOrEqual(progressValues[i - 1]);
     }
@@ -426,5 +428,31 @@ describe('batchProcessor', () => {
     useBatchStore.getState().clearItems();
     expect(useBatchStore.getState().items).toHaveLength(0);
     expect(useBatchStore.getState().overallProgress).toBe(0);
+  });
+
+  it('emits smooth monotonic intermediate overallProgress during MP3 encoding', async () => {
+    const progressValues: number[] = [];
+    const source = createToneMockBuffer(44100, 16384);
+    const rendered = createToneMockBuffer(44100, 16384);
+
+    vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
+
+    await processBatchQueue({
+      items: [{ id: 'mp3-prog-1', file: new Blob([new Uint8Array([1])]), name: 'Prog.wav' }],
+      params: { ...DEFAULT_EDITOR_PARAMS },
+      autoBpm: false,
+      format: 'mp3',
+      sampleRate: 44100,
+      bitrateKbps: 192,
+      decodeAudio: async () => source,
+      onOverallProgress: (p) => progressValues.push(p),
+    });
+
+    expect(progressValues.length).toBeGreaterThanOrEqual(4);
+    expect(progressValues[progressValues.length - 1]).toBe(1);
+    for (let i = 1; i < progressValues.length; i++) {
+      expect(progressValues[i]).toBeGreaterThanOrEqual(progressValues[i - 1]);
+    }
+    expect(progressValues.some((p) => p > 0 && p < 1)).toBe(true);
   });
 });

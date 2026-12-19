@@ -1,23 +1,64 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
 import { decodeShareablePreset } from './audio/presetShare';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { PwaUpdateBanner } from './components/common/PwaUpdateBanner';
 import { SharedPresetBanner } from './components/common/SharedPresetBanner';
 import { ToastContainer } from './components/common/ToastContainer';
-import { ExportAudioModal } from './components/export/ExportAudioModal';
 import { StudioShell } from './components/layout/StudioShell';
 import { initMobileLifecycle } from './platform/mobileLifecycle';
 import { useEditorStore } from './stores/editorStore';
 import { useLibraryStore } from './stores/libraryStore';
 import { useUiStore } from './stores/uiStore';
 import type { NavRoute } from './types/studio';
-import { AudioToolsView } from './views/AudioToolsView';
 import { DashboardView } from './views/DashboardView';
 import { EditorView } from './views/EditorView';
-import { LibraryView } from './views/LibraryView';
-import { PresetsView } from './views/PresetsView';
-import { ProjectsView } from './views/ProjectsView';
-import { VideoMakerView } from './views/VideoMakerView';
+
+const VideoMakerView = lazy(() =>
+  import('./views/VideoMakerView').then((m) => ({ default: m.VideoMakerView })),
+);
+const AudioToolsView = lazy(() =>
+  import('./views/AudioToolsView').then((m) => ({ default: m.AudioToolsView })),
+);
+const ProjectsView = lazy(() =>
+  import('./views/ProjectsView').then((m) => ({ default: m.ProjectsView })),
+);
+const LibraryView = lazy(() =>
+  import('./views/LibraryView').then((m) => ({ default: m.LibraryView })),
+);
+const PresetsView = lazy(() =>
+  import('./views/PresetsView').then((m) => ({ default: m.PresetsView })),
+);
+const ExportAudioModal = lazy(() =>
+  import('./components/export/ExportAudioModal').then((m) => ({
+    default: m.ExportAudioModal,
+  })),
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import('./components/common/KeyboardShortcutsModal').then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  })),
+);
+const TheaterVisualizerModal = lazy(() =>
+  import('./components/visualizer/TheaterVisualizerModal').then((m) => ({
+    default: m.TheaterVisualizerModal,
+  })),
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[320px] items-center justify-center rounded-2xl border border-[rgba(56,189,248,0.14)] bg-[#0B1222] p-8"
+    >
+      <div className="flex items-center gap-3 text-sm text-[#94A3B8]">
+        <Loader2 className="h-5 w-5 animate-spin text-[#22D3EE]" />
+        <span>Loading studio module…</span>
+      </div>
+    </div>
+  );
+}
 
 function renderActiveView(route: NavRoute) {
   switch (route) {
@@ -45,6 +86,8 @@ function renderActiveView(route: NavRoute) {
 export function App() {
   const activeRoute = useUiStore((state) => state.activeRoute);
   const isExportModalOpen = useUiStore((state) => state.isExportModalOpen);
+  const isShortcutsModalOpen = useUiStore((state) => state.isShortcutsModalOpen);
+  const isTheaterMode = useUiStore((state) => state.isTheaterMode);
 
   useEffect(() => initMobileLifecycle(), []);
 
@@ -96,8 +139,26 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <StudioShell>{renderActiveView(activeRoute)}</StudioShell>
-      {isExportModalOpen && <ExportAudioModal />}
+      <StudioShell>
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {renderActiveView(activeRoute)}
+        </Suspense>
+      </StudioShell>
+      {isExportModalOpen && (
+        <Suspense fallback={null}>
+          <ExportAudioModal />
+        </Suspense>
+      )}
+      {isTheaterMode && (
+        <Suspense fallback={null}>
+          <TheaterVisualizerModal />
+        </Suspense>
+      )}
+      {isShortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal />
+        </Suspense>
+      )}
       <SharedPresetBanner />
       <PwaUpdateBanner />
       <ToastContainer />

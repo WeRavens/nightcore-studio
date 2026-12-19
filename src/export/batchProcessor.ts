@@ -121,15 +121,18 @@ async function encodeRenderedBuffer(
   renderedBuffer: AudioBuffer,
   format: AudioExportFormat,
   bitrateKbps: Mp3BitrateOption,
+  onEncodeProgress?: (progress: number) => void,
 ): Promise<Blob> {
   const channels = extractChannels(renderedBuffer);
   if (format === 'wav') {
-    return encodeWav16Bit(channels, renderedBuffer.sampleRate);
+    const blob = encodeWav16Bit(channels, renderedBuffer.sampleRate);
+    onEncodeProgress?.(1);
+    return blob;
   }
   if (format === 'flac') {
-    return encodeFlacPcm(channels, renderedBuffer.sampleRate);
+    return encodeFlacPcm(channels, renderedBuffer.sampleRate, onEncodeProgress);
   }
-  return encodeMp3Pcm(channels, renderedBuffer.sampleRate, bitrateKbps);
+  return encodeMp3Pcm(channels, renderedBuffer.sampleRate, bitrateKbps, onEncodeProgress);
 }
 
 /**
@@ -168,6 +171,18 @@ export async function processBatchQueue(
     });
 
   const results: BatchItemResult[] = [];
+  let maxOverallProgress = 0;
+  const emitOverallProgress = (value: number): void => {
+    if (signal?.aborted) {
+      return;
+    }
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+    if (clamped <= maxOverallProgress) {
+      return;
+    }
+    maxOverallProgress = clamped;
+    onOverallProgress?.(clamped);
+  };
   const markRemainingCancelled = (startIndex: number): void => {
     for (let rem = startIndex; rem < items.length; rem++) {
       const remainingItem = items[rem];
@@ -219,6 +234,7 @@ export async function processBatchQueue(
           markRemainingCancelled(index);
           break;
         }
+        emitOverallProgress((index + 0.1) / items.length);
         let itemParams: EditorParams = {
           ...params,
           eqBands: [...params.eqBands],
@@ -246,7 +262,11 @@ export async function processBatchQueue(
           markRemainingCancelled(index);
           break;
         }
-        const blob = await encodeRenderedBuffer(renderedBuffer, format, bitrateKbps);
+        emitOverallProgress((index + 0.25) / items.length);
+        const blob = await encodeRenderedBuffer(renderedBuffer, format, bitrateKbps, (p) => {
+          const clampedEncode = Math.min(1, Math.max(0, Number.isFinite(p) ? p : 0));
+          emitOverallProgress((index + 0.25 + 0.75 * clampedEncode) / items.length);
+        });
         if (signal?.aborted) {
           markRemainingCancelled(index);
           break;
@@ -282,7 +302,7 @@ export async function processBatchQueue(
         onItemUpdate?.(errorResult);
       }
 
-      onOverallProgress?.((index + 1) / items.length);
+      emitOverallProgress((index + 1) / items.length);
     }
   } finally {
     const ctx = contextHolder.current;

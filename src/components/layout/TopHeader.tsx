@@ -7,6 +7,7 @@ import {
 import {
   Activity,
   Download,
+  Keyboard,
   Loader2,
   Menu,
   Pencil,
@@ -36,6 +37,7 @@ export function TopHeader({
   const projectName = useUiStore((state) => state.projectName);
   const setProjectName = useUiStore((state) => state.setProjectName);
   const setExportModalOpen = useUiStore((state) => state.setExportModalOpen);
+  const setShortcutsModalOpen = useUiStore((state) => state.setShortcutsModalOpen);
   const addToast = useUiStore((state) => state.addToast);
 
   const buffer = useAudioStore((state) => state.buffer);
@@ -221,6 +223,17 @@ export function TopHeader({
           <kbd className="hidden rounded border border-[rgba(56,189,248,0.2)] bg-[#050811]/70 px-1.5 py-0.5 text-[10px] text-[#94A3B8] sm:inline">
             B
           </kbd>
+        </button>
+
+        {/* Keyboard Shortcuts */}
+        <button
+          type="button"
+          onClick={() => setShortcutsModalOpen(true)}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] transition hover:border-[#22D3EE]/50 hover:text-[#22D3EE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE]"
+        >
+          <Keyboard className="h-4 w-4" />
         </button>
 
         {/* Save Project */}

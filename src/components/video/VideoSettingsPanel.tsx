@@ -23,6 +23,7 @@ import type { VideoExportStage } from '../../export/videoExporter';
 import { useAudioStore } from '../../stores/audioStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useVideoMakerStore } from '../../stores/videoMakerStore';
+import { useVisualizerStore } from '../../stores/visualizerStore';
 import type {
   ParticleEffect,
   VideoAspectRatio,
@@ -30,6 +31,12 @@ import type {
   VideoResolution,
 } from '../../types/studio';
 import { parseLyrics } from '../../video/lyricsParser';
+import {
+  applyVideoTemplate,
+  detectActiveVideoTemplate,
+  VIDEO_TEMPLATES,
+  type VideoTemplateDefinition,
+} from '../../video/videoTemplates';
 import { StudioSlider } from '../editor/StudioSlider';
 import {
   VisualizerBackdropControls,
@@ -143,6 +150,21 @@ export function VideoSettingsPanel({
   const isRendering = useVideoMakerStore((state) => state.isRendering);
   const renderProgress = useVideoMakerStore((state) => state.renderProgress);
   const setConfig = useVideoMakerStore((state) => state.setConfig);
+  const replaceConfig = useVideoMakerStore((state) => state.replaceConfig);
+
+  const visualizerConfig = useVisualizerStore((state) => state.config);
+  const setVisualizerConfig = useVisualizerStore((state) => state.setConfig);
+  const activeTemplateId = useMemo(
+    () => detectActiveVideoTemplate(config, visualizerConfig),
+    [config, visualizerConfig],
+  );
+
+  const handleApplyTemplate = (template: VideoTemplateDefinition) => {
+    const applied = applyVideoTemplate(template.id, config, visualizerConfig);
+    replaceConfig(applied.videoConfig);
+    setVisualizerConfig(applied.visualizerConfig);
+    useUiStore.getState().addToast(`Applied ${template.name} template.`, 'success');
+  };
 
   const particleEffect = config.particleEffect ?? 'none';
   const particleIntensity = Math.min(100, Math.max(0, config.particleIntensity ?? 60));
@@ -221,6 +243,48 @@ export function VideoSettingsPanel({
         >
           {strategyBadge.label}
         </span>
+      </div>
+
+      {/* Quick Templates */}
+      <div>
+        <span className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
+          Quick Templates
+        </span>
+        <div
+          role="group"
+          aria-label="Video maker quick templates"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+        >
+          {VIDEO_TEMPLATES.map((template) => {
+            const active = activeTemplateId === template.id;
+            return (
+              <button
+                key={template.id}
+                type="button"
+                disabled={isRendering}
+                aria-pressed={active}
+                onClick={() => handleApplyTemplate(template)}
+                className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  active
+                    ? 'border-[#22D3EE]/70 bg-[#2563EB]/20 text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.2)]'
+                    : 'border-[rgba(56,189,248,0.14)] bg-[#111B30] text-[#94A3B8] hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]'
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-[#F1F5F9]">
+                    {template.name}
+                  </span>
+                </div>
+                <span className="font-mono-tech text-[10px] text-[#22D3EE]">
+                  {template.badge}
+                </span>
+                <span className="text-[11px] leading-tight text-[#94A3B8]">
+                  {template.subtitle}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Format: Aspect Ratio, Resolution, FPS */}

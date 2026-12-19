@@ -50,8 +50,11 @@ function isAbortError(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError');
 }
 
-/** Returns true when `window.showSaveFilePicker` is available as a callable function. */
+/** Returns true when `window.showSaveFilePicker` is available as a callable function in a web browser. */
 export function isSaveFilePickerSupported(): boolean {
+  if (isTauriRuntime() || isCapacitorNative()) {
+    return false;
+  }
   return (
     typeof window !== 'undefined' &&
     'showSaveFilePicker' in window &&

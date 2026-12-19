@@ -286,8 +286,9 @@ describe('EditorView & VideoMakerView', () => {
     it('renders 16:9 / 9:16 aspect ratio, 720p / 1080p, 30 / 60fps, title/subtitle inputs, live preview stage, and Render Video button', () => {
       render(<VideoMakerView />);
 
-      const aspect169 = screen.getByRole('button', { name: /16:9/i });
-      const aspect916 = screen.getByRole('button', { name: /9:16/i });
+      const aspectGroup = screen.getByRole('group', { name: /aspect ratio/i });
+      const aspect169 = within(aspectGroup).getByRole('button', { name: /16:9/i });
+      const aspect916 = within(aspectGroup).getByRole('button', { name: /9:16/i });
       expect(aspect169).toBeInTheDocument();
       expect(aspect916).toBeInTheDocument();
 
@@ -296,8 +297,9 @@ describe('EditorView & VideoMakerView', () => {
       expect(res720).toBeInTheDocument();
       expect(res1080).toBeInTheDocument();
 
-      const fps30 = screen.getByRole('button', { name: /30\s*fps/i });
-      const fps60 = screen.getByRole('button', { name: /60\s*fps/i });
+      const fpsGroup = screen.getByRole('group', { name: /frame rate/i });
+      const fps30 = within(fpsGroup).getByRole('button', { name: /30\s*fps/i });
+      const fps60 = within(fpsGroup).getByRole('button', { name: /60\s*fps/i });
       expect(fps30).toBeInTheDocument();
       expect(fps60).toBeInTheDocument();
 

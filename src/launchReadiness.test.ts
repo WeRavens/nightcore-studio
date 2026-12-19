@@ -11,6 +11,18 @@ describe('WeRavens launch readiness', () => {
     expect(html).toContain('href="/manifest.webmanifest"');
     expect(html).toContain('href="/favicon.svg"');
     expect(html).toContain('href="/apple-touch-icon.png"');
+    expect(html).not.toContain('fonts.googleapis.com');
+    expect(html).not.toContain('fonts.gstatic.com');
+  });
+
+  it('tightens Tauri CSP without external font origins', () => {
+    const tauriConfig = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')) as {
+      version: string;
+      app: { security: { csp: string } };
+    };
+    expect(tauriConfig.version).toBe('1.1.0');
+    expect(tauriConfig.app.security.csp).not.toContain('fonts.googleapis.com');
+    expect(tauriConfig.app.security.csp).not.toContain('fonts.gstatic.com');
   });
 
   it('includes all required public launch assets without dominant purple in 404.html', () => {
