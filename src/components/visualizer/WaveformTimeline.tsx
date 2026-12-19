@@ -325,7 +325,7 @@ export function WaveformTimeline({ className = '' }: WaveformTimelineProps) {
           </g>
 
           {hasTrack && duration > 0 && loopRegion && (
-            <g data-testid="waveform-loop-region">
+            <g data-testid="waveform-loop-region" opacity={isLooping ? 1 : 0.45}>
               <rect
                 x={clampUnit(loopRegion.startSec / duration) * SVG_WIDTH}
                 y={0}

@@ -986,9 +986,13 @@ export async function exportMusicVideo(
   throwIfAborted(signal);
 
   const { image: artworkImage, cleanup: cleanupArtwork } = await resolveArtworkSource(options);
-  const { image: watermarkImage, cleanup: cleanupWatermark } = await resolveWatermarkSource(options);
+  let cleanupWatermark: () => void = () => {};
 
   try {
+    const resolvedWatermark = await resolveWatermarkSource(options);
+    const watermarkImage = resolvedWatermark.image;
+    cleanupWatermark = resolvedWatermark.cleanup;
+
     throwIfAborted(signal);
     onProgress?.(0.15, initialWebCodecsConfigs ? 'encoding-video' : 'recording-fallback');
     throwIfAborted(signal);

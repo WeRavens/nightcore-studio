@@ -28,14 +28,29 @@ import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
 import { useUiStore } from '../stores/uiStore';
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  'range',
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'file',
+  'color',
+]);
+
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') {
     return false;
   }
   const el = target as HTMLElement;
   const tag = el.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+  if (tag === 'TEXTAREA' || tag === 'SELECT') {
     return true;
+  }
+  if (tag === 'INPUT') {
+    const inputType = ((el as HTMLInputElement).type || 'text').toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(inputType);
   }
   return Boolean(el.isContentEditable);
 }

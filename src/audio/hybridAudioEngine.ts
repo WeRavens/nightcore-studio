@@ -146,7 +146,10 @@ export class HybridAudioEngine {
 
     const duration = this.getDuration();
     let offset = clampSourceTime(this.pausedSourceTime, duration);
-    if (duration > 0 && offset >= duration) {
+    if (this.loop && this.loopRegion && offset >= this.loopRegion.endSec) {
+      offset = this.loopRegion.startSec;
+      this.pausedSourceTime = offset;
+    } else if (duration > 0 && offset >= duration) {
       offset = 0;
       this.pausedSourceTime = 0;
     }
@@ -170,7 +173,13 @@ export class HybridAudioEngine {
   /** Seek to `timeSeconds` (clamped to `[0, duration]`), preserving play/pause state. */
   seek(timeSeconds: number): void {
     const duration = this.getDuration();
-    const clamped = clampSourceTime(timeSeconds, duration);
+    let clamped = clampSourceTime(timeSeconds, duration);
+    if (this.loop && this.loopRegion && clamped >= this.loopRegion.endSec) {
+      const span = this.loopRegion.endSec - this.loopRegion.startSec;
+      if (span > 0) {
+        clamped = this.loopRegion.startSec + ((clamped - this.loopRegion.startSec) % span);
+      }
+    }
     this.pausedSourceTime = clamped;
 
     if (!this.isPlaying || !this.ctx || !this.chain || !this.buffer || !this.activeBranch) {
@@ -195,11 +204,16 @@ export class HybridAudioEngine {
       const duration = this.getDuration();
       this.activeBranch.source.loop = this.loop;
       if (this.loop && this.loopRegion) {
-        this.activeBranch.source.loopStart = this.loopRegion.startSec;
-        this.activeBranch.source.loopEnd = this.loopRegion.endSec;
+        this.applySourceLoopBounds(
+          this.activeBranch.source,
+          this.loopRegion.startSec,
+          this.loopRegion.endSec,
+        );
+        if (this.isPlaying && currentPos >= this.loopRegion.endSec) {
+          this.crossfadeToBranch(this.loopRegion.startSec, AB_CROSSFADE_SECONDS);
+        }
       } else {
-        this.activeBranch.source.loopStart = 0;
-        this.activeBranch.source.loopEnd = duration;
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
       }
     }
   }
@@ -215,8 +229,7 @@ export class HybridAudioEngine {
     ) {
       this.loopRegion = null;
       if (this.activeBranch) {
-        this.activeBranch.source.loopStart = 0;
-        this.activeBranch.source.loopEnd = duration;
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
       }
       return;
     }
@@ -226,8 +239,7 @@ export class HybridAudioEngine {
     if (endSec - startSec < MIN_LOOP_SPAN_SECONDS) {
       this.loopRegion = null;
       if (this.activeBranch) {
-        this.activeBranch.source.loopStart = 0;
-        this.activeBranch.source.loopEnd = duration;
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
       }
       return;
     }
@@ -240,16 +252,28 @@ export class HybridAudioEngine {
       this.anchorSourceTime = currentPos;
       this.anchorContextTime = now;
       if (this.loop) {
-        this.activeBranch.source.loopStart = startSec;
-        this.activeBranch.source.loopEnd = endSec;
+        this.applySourceLoopBounds(this.activeBranch.source, startSec, endSec);
       } else {
-        this.activeBranch.source.loopStart = 0;
-        this.activeBranch.source.loopEnd = duration;
+        this.applySourceLoopBounds(this.activeBranch.source, 0, duration);
       }
 
       if (this.isPlaying && this.loop && currentPos >= endSec) {
         this.crossfadeToBranch(startSec, AB_CROSSFADE_SECONDS);
       }
+    }
+  }
+
+  private applySourceLoopBounds(
+    source: AudioBufferSourceNode,
+    startSec: number,
+    endSec: number,
+  ): void {
+    if (startSec >= source.loopEnd) {
+      source.loopEnd = endSec;
+      source.loopStart = startSec;
+    } else {
+      source.loopStart = startSec;
+      source.loopEnd = endSec;
     }
   }
 

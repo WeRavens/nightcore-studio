@@ -144,7 +144,18 @@ export const useEditorStore = create<EditorState>()((set, get) => {
 
     if (shouldCoalesce) {
       lastActionAt = now;
-      set({ params: cloned });
+      const lastPast = state.past[state.past.length - 1];
+      if (areParamsEqual(lastPast, cloned)) {
+        const trimmedPast = state.past.slice(0, -1);
+        resetHistoryCoalesce();
+        set({
+          params: cloned,
+          past: trimmedPast,
+          canUndo: trimmedPast.length > 0,
+        });
+      } else {
+        set({ params: cloned });
+      }
     } else {
       const nextPast = [...state.past, cloneEditorParams(current)];
       if (nextPast.length > MAX_HISTORY) {

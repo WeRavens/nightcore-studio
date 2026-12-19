@@ -108,7 +108,11 @@ export const useVideoMakerStore = create<VideoMakerState>()((set, get) => ({
         0,
       ),
       lyricsPosition: config.lyricsPosition ?? DEFAULT_VIDEO_CONFIG.lyricsPosition,
-      watermarkPosition: config.watermarkPosition ?? DEFAULT_VIDEO_CONFIG.watermarkPosition,
+      watermarkPosition: (
+        ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+      ).includes(config.watermarkPosition as NonNullable<VideoConfig['watermarkPosition']>)
+        ? config.watermarkPosition
+        : DEFAULT_VIDEO_CONFIG.watermarkPosition,
       watermarkOpacity: clampRange(
         config.watermarkOpacity ?? DEFAULT_VIDEO_CONFIG.watermarkOpacity ?? 75,
         10,

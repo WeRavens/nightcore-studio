@@ -200,6 +200,12 @@ export function VideoSettingsPanel({
     if (!file) {
       return;
     }
+    if (file.type && !file.type.startsWith('image/')) {
+      useUiStore
+        .getState()
+        .addToast('Please select a valid image file (PNG, WebP, JPG, or SVG).', 'warning');
+      return;
+    }
     if (file.size > MAX_WATERMARK_FILE_BYTES) {
       useUiStore
         .getState()

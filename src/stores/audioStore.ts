@@ -303,7 +303,7 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       monoSamples,
       options.buffer.sampleRate,
     );
-    if (gen !== loadGeneration) {
+    if (gen !== loadGeneration || get().isBpmManual) {
       return;
     }
 
@@ -514,8 +514,11 @@ export const useAudioStore = create<AudioState>()((set, get) => {
 
     seek: (timeSeconds) => {
       const clamped = clampSourceTime(timeSeconds, get().duration);
-      getAudioEngine().seek(clamped);
-      set({ currentTime: clamped });
+      const engine = getAudioEngine();
+      engine.seek(clamped);
+      set({
+        currentTime: get().buffer ? engine.getSourceTimeSeconds() : clamped,
+      });
     },
 
     setLoop: (loop) => {
@@ -592,7 +595,9 @@ export const useAudioStore = create<AudioState>()((set, get) => {
       terminateActiveBpmWorker();
       stopTimePolling();
       try {
-        getAudioEngine().pause();
+        const engine = getAudioEngine();
+        engine.pause();
+        engine.setLoopRegion(null);
       } catch {
         // Guarded when AudioContext is absent.
       }
