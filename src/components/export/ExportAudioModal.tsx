@@ -335,7 +335,7 @@ export function ExportAudioModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/80 p-4 backdrop-blur-sm"
+      className="safe-area-modal fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/80 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isExporting) {
           closeModal();

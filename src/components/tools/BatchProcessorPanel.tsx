@@ -110,8 +110,12 @@ export function BatchProcessorPanel() {
     }
     setIsZipping(true);
     try {
-      await downloadAllZip();
-      addToast(`Downloaded ${doneCount} track${doneCount === 1 ? '' : 's'} as ZIP.`, 'success');
+      const outcome = await downloadAllZip();
+      if (outcome === 'cancelled') {
+        addToast('ZIP save cancelled.', 'info');
+      } else if (outcome === 'picker' || outcome === 'download') {
+        addToast(`Downloaded ${doneCount} track${doneCount === 1 ? '' : 's'} as ZIP.`, 'success');
+      }
     } catch (err) {
       addToast(
         err instanceof Error ? err.message : 'Failed to build batch ZIP archive.',
@@ -119,6 +123,22 @@ export function BatchProcessorPanel() {
       );
     } finally {
       setIsZipping(false);
+    }
+  };
+
+  const handleDownloadSingle = async (id: string) => {
+    try {
+      const outcome = await downloadSingleItem(id);
+      if (outcome === 'cancelled') {
+        addToast('Track save cancelled.', 'info');
+      } else if (outcome === 'picker' || outcome === 'download') {
+        addToast('Track downloaded.', 'success');
+      }
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Failed to save track.',
+        'error',
+      );
     }
   };
 
@@ -415,7 +435,7 @@ export function BatchProcessorPanel() {
                       <button
                         type="button"
                         aria-label={`Download ${item.sourceName}`}
-                        onClick={() => downloadSingleItem(item.id)}
+                        onClick={() => void handleDownloadSingle(item.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#22D3EE]/40 bg-[#06B6D4]/15 px-2.5 py-1 text-[11px] font-semibold text-[#22D3EE] transition hover:border-[#22D3EE] hover:bg-[#06B6D4]/25"
                       >
                         <Download className="h-3 w-3" />

@@ -1,3 +1,10 @@
+import {
+  isCapacitorNative,
+  isTauriRuntime,
+  saveWithCapacitor,
+  saveWithTauri,
+} from '../platform/nativeBridge';
+
 export interface SaveFilePickerAcceptType {
   description?: string;
   accept: Record<string, string[]>;
@@ -149,9 +156,28 @@ export async function writeBlobToFileHandle(
 }
 
 /**
- * Saves an exported Blob to disk using either a pre-acquired file handle, a direct
- * `<a download>` (`saveMode: 'download'`), or the File System Access picker with
- * `<a download>` fallback (`saveMode: 'auto' | 'picker'`).
+ * Saves an exported Blob using the native Tauri save dialog, Capacitor Cache + Share sheet,
+ * or browser `<a download>` fallback when running on the web.
+ */
+export async function saveExportedBlob(
+  blob: Blob,
+  suggestedName: string,
+  mimeType = '',
+): Promise<'picker' | 'download' | 'cancelled'> {
+  if (isTauriRuntime()) {
+    return saveWithTauri(blob, suggestedName, mimeType);
+  }
+  if (isCapacitorNative()) {
+    return saveWithCapacitor(blob, suggestedName, mimeType);
+  }
+  downloadBlob(blob, suggestedName, mimeType);
+  return 'download';
+}
+
+/**
+ * Saves an exported Blob to disk using either a pre-acquired file handle, native
+ * Tauri/Capacitor bridges, a direct `<a download>` (`saveMode: 'download'`), or the
+ * File System Access picker with `<a download>` fallback (`saveMode: 'auto' | 'picker'`).
  */
 export async function saveBlobToDisk(
   blob: Blob,
@@ -164,6 +190,14 @@ export async function saveBlobToDisk(
   if (fileHandle) {
     await writeBlobToFileHandle(fileHandle, blob);
     return 'picker';
+  }
+
+  if (isTauriRuntime()) {
+    return saveWithTauri(blob, suggestedName, mimeType);
+  }
+
+  if (isCapacitorNative()) {
+    return saveWithCapacitor(blob, suggestedName, mimeType);
   }
 
   if (saveMode === 'download') {

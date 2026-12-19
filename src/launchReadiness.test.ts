@@ -39,4 +39,13 @@ describe('WeRavens launch readiness', () => {
     expect(headers).toContain('must-revalidate');
     expect(headers).not.toContain('Cross-Origin-Embedder-Policy');
   });
+
+  it('includes a Play Store ready Privacy Policy without purple hex values', () => {
+    expect(existsSync('public/privacy.html'), 'Missing public/privacy.html').toBe(true);
+    const privacyHtml = readFileSync('public/privacy.html', 'utf8');
+    expect(privacyHtml).toContain('WeRavens');
+    expect(privacyHtml).toContain('dev.weravens@gmail.com');
+    expect(privacyHtml).toContain('December 19, 2026');
+    expect(privacyHtml.toLowerCase()).not.toMatch(/#(a855f7|9333ea|7e22ce|8b5cf6|c084fc|d946ef|6d28d9|5b21b6|7c3aed)/);
+  });
 });

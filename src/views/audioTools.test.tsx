@@ -354,6 +354,50 @@ describe('AudioToolsView', () => {
     useBatchStore.setState({ isRunning: false });
   });
 
+  it('BatchProcessorPanel shows info/error toasts on ZIP cancel and single download cancel or failure', async () => {
+    const zipSpy = vi.spyOn(useBatchStore.getState(), 'downloadAllZip');
+    const singleSpy = vi.spyOn(useBatchStore.getState(), 'downloadSingleItem');
+    useBatchStore.setState({
+      items: [
+        {
+          id: 'done-1',
+          sourceName: 'hero.mp3',
+          outputFileName: 'hero [Nightcore].mp3',
+          status: 'done',
+          detectedBpm: 128,
+          appliedSpeed: 1.25,
+          blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }),
+          format: 'mp3',
+          sizeBytes: 3,
+        },
+      ],
+    });
+
+    render(<AudioToolsView />);
+    fireEvent.click(screen.getByRole('tab', { name: /Batch Nightcore/i }));
+
+    zipSpy.mockResolvedValueOnce('cancelled');
+    fireEvent.click(screen.getByRole('button', { name: /Download All \(\.zip\)/i }));
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.some((t) => t.message === 'ZIP save cancelled.' && t.variant === 'info')).toBe(true);
+    });
+
+    singleSpy.mockResolvedValueOnce('cancelled');
+    fireEvent.click(screen.getByRole('button', { name: /Download hero\.mp3/i }));
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.some((t) => t.message === 'Track save cancelled.' && t.variant === 'info')).toBe(true);
+    });
+
+    singleSpy.mockRejectedValueOnce(new Error('Storage full'));
+    fireEvent.click(screen.getByRole('button', { name: /Download hero\.mp3/i }));
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.some((t) => t.message === 'Storage full' && t.variant === 'error')).toBe(true);
+    });
+
+    zipSpy.mockRestore();
+    singleSpy.mockRestore();
+  });
+
   it('TrimFadePanel closes stale AudioContext if preview is stopped while resume is pending', async () => {
     let resolveResume!: () => void;
     const closeSpy = vi.fn().mockResolvedValue(undefined);

@@ -125,7 +125,7 @@ export function TopHeader({
 
   return (
     <header
-      className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(56,189,248,0.14)] bg-[#0B1222]/95 px-4 py-3 backdrop-blur-md sm:px-6 ${className}`}
+      className={`safe-area-header sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(56,189,248,0.14)] bg-[#0B1222]/95 px-4 pb-3 backdrop-blur-md sm:px-6 ${className}`}
     >
       {/* Left: Mobile Menu + Editable Project Name */}
       <div className="flex min-w-0 flex-1 items-center gap-3">

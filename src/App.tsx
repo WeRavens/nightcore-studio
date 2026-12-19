@@ -6,6 +6,7 @@ import { SharedPresetBanner } from './components/common/SharedPresetBanner';
 import { ToastContainer } from './components/common/ToastContainer';
 import { ExportAudioModal } from './components/export/ExportAudioModal';
 import { StudioShell } from './components/layout/StudioShell';
+import { initMobileLifecycle } from './platform/mobileLifecycle';
 import { useEditorStore } from './stores/editorStore';
 import { useLibraryStore } from './stores/libraryStore';
 import { useUiStore } from './stores/uiStore';
@@ -44,6 +45,8 @@ function renderActiveView(route: NavRoute) {
 export function App() {
   const activeRoute = useUiStore((state) => state.activeRoute);
   const isExportModalOpen = useUiStore((state) => state.isExportModalOpen);
+
+  useEffect(() => initMobileLifecycle(), []);
 
   useEffect(() => {
     const rawPreset = new URLSearchParams(window.location.search).get('preset');

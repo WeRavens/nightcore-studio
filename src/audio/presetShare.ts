@@ -1,3 +1,4 @@
+import { isCapacitorNative, isTauriRuntime } from '../platform/nativeBridge';
 import type { EditorParams } from '../types/studio';
 import { clampPitch, clampSpeed, speedToPitch } from './math';
 
@@ -247,7 +248,10 @@ export function buildPresetShareUrl(
   const token = encodeShareablePreset(name, params);
   const resolvedBase =
     baseUrl ??
-    (typeof window !== 'undefined' && window.location.origin !== 'null'
+    (typeof window !== 'undefined' &&
+    window.location.origin !== 'null' &&
+    !isTauriRuntime() &&
+    !isCapacitorNative()
       ? `${window.location.origin}${window.location.pathname}`
       : DEFAULT_SHARE_BASE_URL);
   const url = new URL(resolvedBase);
