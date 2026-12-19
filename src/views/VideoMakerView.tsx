@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Music2, Sliders } from 'lucide-react';
 import { computeTransformedDuration } from '../audio/math';
 import { VideoSettingsPanel } from '../components/video/VideoSettingsPanel';
@@ -24,6 +24,7 @@ import { useLibraryStore } from '../stores/libraryStore';
 import { useUiStore } from '../stores/uiStore';
 import { useVideoMakerStore } from '../stores/videoMakerStore';
 import { useVisualizerStore } from '../stores/visualizerStore';
+import { parseLyrics } from '../video/lyricsParser';
 
 /**
  * Music Video Maker view displaying a live aspect-ratio (`16:9` / `9:16`) VisualizerCanvas stage
@@ -79,6 +80,10 @@ export function VideoMakerView() {
 
   const dims = getVideoDimensions(videoConfig.aspectRatio, videoConfig.resolution);
   const targetSampleRate = buffer?.sampleRate === 48000 ? 48000 : 44100;
+  const lyricsCues = useMemo(
+    () => (videoConfig.lyricsText ? parseLyrics(videoConfig.lyricsText) : []),
+    [videoConfig.lyricsText],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -350,6 +355,12 @@ export function VideoMakerView() {
                   title={videoConfig.title || undefined}
                   subtitle={videoConfig.subtitle || undefined}
                   textPosition={videoConfig.textPosition}
+                  particleEffect={videoConfig.particleEffect}
+                  particleIntensity={videoConfig.particleIntensity}
+                  lyricsCues={lyricsCues}
+                  lyricsSyncToSpeed={videoConfig.lyricsSyncToSpeed}
+                  lyricsOffsetSec={videoConfig.lyricsOffsetSec}
+                  lyricsPosition={videoConfig.lyricsPosition}
                   className="w-full"
                 />
               </div>
