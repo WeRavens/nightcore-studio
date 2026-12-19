@@ -1,4 +1,8 @@
-import { RotateCcw, Sparkles } from 'lucide-react';
+import { RotateCcw, Share2, Sparkles } from 'lucide-react';
+import {
+  buildPresetShareUrl,
+  copyTextToClipboard,
+} from '../../audio/presetShare';
 import { BUILTIN_PRESETS } from '../../audio/presets';
 import { useEditorStore } from '../../stores/editorStore';
 import { useLibraryStore } from '../../stores/libraryStore';
@@ -14,15 +18,36 @@ export interface PresetStripProps {
  * any saved custom presets, and a quick Reset All control.
  */
 export function PresetStrip({ className = '' }: PresetStripProps) {
-  const activePresetId = useEditorStore((state) => state.params.activePresetId);
+  const params = useEditorStore((state) => state.params);
+  const activePresetId = params.activePresetId;
   const applyPreset = useEditorStore((state) => state.applyPreset);
   const resetAll = useEditorStore((state) => state.resetAll);
   const customPresets = useLibraryStore((state) => state.customPresets);
+  const projectName = useUiStore((state) => state.projectName);
   const addToast = useUiStore((state) => state.addToast);
 
   const handleReset = () => {
     resetAll();
     addToast('Reset editor parameters to neutral defaults.', 'info');
+  };
+
+  const handleSharePreset = async () => {
+    const activePreset =
+      BUILTIN_PRESETS.find((preset) => preset.id === activePresetId) ??
+      customPresets.find((preset) => preset.id === activePresetId);
+    const resolvedName =
+      activePreset?.name ??
+      (projectName.trim() && projectName !== 'Untitled Project'
+        ? projectName.trim()
+        : 'Custom Mix');
+    const { activePresetId: _ignored, ...shareParams } = params;
+    const shareUrl = buildPresetShareUrl(resolvedName, shareParams);
+    const copied = await copyTextToClipboard(shareUrl);
+    if (copied) {
+      addToast('Shareable preset link copied to clipboard.', 'success');
+    } else {
+      addToast('Unable to copy preset link to clipboard.', 'warning');
+    }
   };
 
   return (
@@ -43,14 +68,25 @@ export function PresetStrip({ className = '' }: PresetStripProps) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleReset}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30] px-3 py-1 text-xs font-medium text-[#94A3B8] transition hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]"
-        >
-          <RotateCcw className="h-3 w-3 text-[#3B82F6]" />
-          <span>Reset All</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSharePreset()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#111B30] px-3 py-1 text-xs font-medium text-[#22D3EE] transition hover:border-[#22D3EE]/60 hover:bg-[#2563EB]/15"
+          >
+            <Share2 className="h-3 w-3" />
+            <span>Share Preset</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#111B30] px-3 py-1 text-xs font-medium text-[#94A3B8] transition hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]"
+          >
+            <RotateCcw className="h-3 w-3 text-[#3B82F6]" />
+            <span>Reset All</span>
+          </button>
+        </div>
       </div>
 
       <div

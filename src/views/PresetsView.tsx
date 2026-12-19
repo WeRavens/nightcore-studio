@@ -1,5 +1,9 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Plus, Sparkles } from 'lucide-react';
+import { Check, Plus, Share2, Sparkles } from 'lucide-react';
+import {
+  buildPresetShareUrl,
+  copyTextToClipboard,
+} from '../audio/presetShare';
 import { BUILTIN_PRESETS } from '../audio/presets';
 import {
   formatSignedNumber,
@@ -24,6 +28,7 @@ interface PresetCardProps {
   params: Omit<EditorParams, 'activePresetId'>;
   isActive: boolean;
   onApply: () => void;
+  onShare: () => void;
   deleteAction?: ReactNode;
 }
 
@@ -33,6 +38,7 @@ function PresetCard({
   params,
   isActive,
   onApply,
+  onShare,
   deleteAction,
 }: PresetCardProps) {
   return (
@@ -121,18 +127,29 @@ function PresetCard({
 
       <div className="mt-4 flex items-center justify-between gap-2 border-t border-[rgba(56,189,248,0.12)] pt-3.5">
         <div>{deleteAction}</div>
-        <button
-          type="button"
-          onClick={onApply}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold transition ${
-            isActive
-              ? 'border border-[#22D3EE]/50 bg-[#06B6D4]/15 text-[#22D3EE]'
-              : 'bg-gradient-to-r from-[#2563EB] to-[#06B6D4] text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.28)] hover:brightness-110'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Apply Preset</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onShare}
+            aria-label={`Share ${name}`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#0B1222] px-3 py-1.5 text-xs font-semibold text-[#22D3EE] transition hover:border-[#22D3EE]/60 hover:bg-[#2563EB]/15"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>Share</span>
+          </button>
+          <button
+            type="button"
+            onClick={onApply}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold transition ${
+              isActive
+                ? 'border border-[#22D3EE]/50 bg-[#06B6D4]/15 text-[#22D3EE]'
+                : 'bg-gradient-to-r from-[#2563EB] to-[#06B6D4] text-[#F1F5F9] shadow-[0_0_16px_rgba(37,99,235,0.28)] hover:brightness-110'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Apply Preset</span>
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -164,6 +181,19 @@ export function PresetsView() {
   const handleApply = (preset: PresetDefinition | CustomPresetRecord) => {
     applyPreset(preset);
     addToast(`Applied "${preset.name}" preset.`, 'success');
+  };
+
+  const handleShare = async (
+    presetName: string,
+    presetParams: Omit<EditorParams, 'activePresetId'>,
+  ) => {
+    const shareUrl = buildPresetShareUrl(presetName, presetParams);
+    const copied = await copyTextToClipboard(shareUrl);
+    if (copied) {
+      addToast('Shareable preset link copied to clipboard.', 'success');
+    } else {
+      addToast('Unable to copy preset link to clipboard.', 'warning');
+    }
   };
 
   const handleSaveCustom = async (event: FormEvent) => {
@@ -246,6 +276,7 @@ export function PresetsView() {
               params={preset.params}
               isActive={currentParams.activePresetId === preset.id}
               onApply={() => handleApply(preset)}
+              onShare={() => void handleShare(preset.name, preset.params)}
             />
           ))}
         </div>
@@ -334,24 +365,28 @@ export function PresetsView() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {customPresets.map((custom) => (
-              <PresetCard
-                key={custom.id}
-                id={custom.id}
-                name={custom.name}
-                description={custom.description}
-                params={custom.params}
-                isActive={currentParams.activePresetId === custom.id}
-                onApply={() => handleApply(custom)}
-                deleteAction={
-                  <ConfirmDeleteAction
-                    itemName={custom.name}
-                    isDeleting={deletingId === custom.id}
-                    onConfirm={() => handleDeleteCustom(custom)}
-                  />
-                }
-              />
-            ))}
+            {customPresets.map((custom) => {
+              const { activePresetId: _ignored, ...customShareParams } = custom.params;
+              return (
+                <PresetCard
+                  key={custom.id}
+                  id={custom.id}
+                  name={custom.name}
+                  description={custom.description}
+                  params={custom.params}
+                  isActive={currentParams.activePresetId === custom.id}
+                  onApply={() => handleApply(custom)}
+                  onShare={() => void handleShare(custom.name, customShareParams)}
+                  deleteAction={
+                    <ConfirmDeleteAction
+                      itemName={custom.name}
+                      isDeleting={deletingId === custom.id}
+                      onConfirm={() => handleDeleteCustom(custom)}
+                    />
+                  }
+                />
+              );
+            })}
           </div>
         )}
       </section>

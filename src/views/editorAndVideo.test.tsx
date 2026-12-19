@@ -516,5 +516,153 @@ describe('EditorView & VideoMakerView', () => {
         useUiStore.getState().toasts.some((t) => t.variant === 'warning'),
       ).toBe(true);
     });
+
+    it('configures particle atmosphere effects and reveals intensity slider only when active', () => {
+      render(<VideoMakerView />);
+
+      const effectGroup = screen.getByRole('group', { name: /Particle effect/i });
+      const noneBtn = within(effectGroup).getByRole('button', { name: /^None$/i });
+      const rainBtn = within(effectGroup).getByRole('button', { name: /^Rain$/i });
+      const snowBtn = within(effectGroup).getByRole('button', { name: /^Snow$/i });
+      const sparksBtn = within(effectGroup).getByRole('button', { name: /^Glow Sparks$/i });
+
+      expect(noneBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByLabelText('Particle intensity')).not.toBeInTheDocument();
+
+      fireEvent.click(rainBtn);
+      expect(useVideoMakerStore.getState().config.particleEffect).toBe('rain');
+      expect(rainBtn).toHaveAttribute('aria-pressed', 'true');
+      const intensitySlider = screen.getByLabelText('Particle intensity');
+      expect(intensitySlider).toBeInTheDocument();
+      fireEvent.change(intensitySlider, { target: { value: '85' } });
+      expect(useVideoMakerStore.getState().config.particleIntensity).toBe(85);
+
+      fireEvent.click(snowBtn);
+      expect(useVideoMakerStore.getState().config.particleEffect).toBe('snow');
+      expect(snowBtn).toHaveAttribute('aria-pressed', 'true');
+
+      fireEvent.click(sparksBtn);
+      expect(useVideoMakerStore.getState().config.particleEffect).toBe('sparks');
+      expect(sparksBtn).toHaveAttribute('aria-pressed', 'true');
+
+      // Store clamping bounds
+      useVideoMakerStore.getState().setConfig({ particleIntensity: 150, lyricsOffsetSec: -9 });
+      expect(useVideoMakerStore.getState().config.particleIntensity).toBe(100);
+      expect(useVideoMakerStore.getState().config.lyricsOffsetSec).toBe(-5);
+
+      useVideoMakerStore.getState().setConfig({ particleIntensity: -20, lyricsOffsetSec: 9 });
+      expect(useVideoMakerStore.getState().config.particleIntensity).toBe(0);
+      expect(useVideoMakerStore.getState().config.lyricsOffsetSec).toBe(5);
+
+      fireEvent.click(noneBtn);
+      expect(useVideoMakerStore.getState().config.particleEffect).toBe('none');
+      expect(screen.queryByLabelText('Particle intensity')).not.toBeInTheDocument();
+    });
+
+    it('parses pasted .lrc lyrics, updates speed-sync, timing offset, position, and clears text', () => {
+      render(<VideoMakerView />);
+
+      expect(screen.getByText('0 cues')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Clear$/i })).not.toBeInTheDocument();
+
+      const lyricsTextarea = screen.getByLabelText('Synced lyrics (.lrc or .srt)');
+      const sampleLrc = '[00:05.00] Starlight running fast\n[00:10.50] Neon blue skyline';
+      fireEvent.change(lyricsTextarea, { target: { value: sampleLrc } });
+
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe(sampleLrc);
+      expect(screen.getByText('2 cues')).toBeInTheDocument();
+
+      const syncCheckbox = screen.getByLabelText(/Auto-Sync to Nightcore Speed/i);
+      expect(syncCheckbox).toBeChecked();
+      fireEvent.click(syncCheckbox);
+      expect(useVideoMakerStore.getState().config.lyricsSyncToSpeed).toBe(false);
+      expect(syncCheckbox).not.toBeChecked();
+
+      const offsetSlider = screen.getByLabelText('Lyrics timing offset');
+      fireEvent.change(offsetSlider, { target: { value: '1.5' } });
+      expect(useVideoMakerStore.getState().config.lyricsOffsetSec).toBe(1.5);
+      expect(screen.getByText('+1.5s')).toBeInTheDocument();
+
+      const positionGroup = screen.getByRole('group', { name: /Lyrics position/i });
+      const topBtn = within(positionGroup).getByRole('button', { name: /^Top$/i });
+      const centerBtn = within(positionGroup).getByRole('button', { name: /^Center$/i });
+      const bottomBtn = within(positionGroup).getByRole('button', { name: /^Bottom$/i });
+
+      expect(bottomBtn).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(topBtn);
+      expect(useVideoMakerStore.getState().config.lyricsPosition).toBe('top');
+      expect(topBtn).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(centerBtn);
+      expect(useVideoMakerStore.getState().config.lyricsPosition).toBe('center');
+      expect(centerBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const clearBtn = screen.getByRole('button', { name: /^Clear$/i });
+      fireEvent.click(clearBtn);
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+      expect(screen.getByText('0 cues')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Clear$/i })).not.toBeInTheDocument();
+    });
+
+    it('disables particle and synced lyrics controls while rendering is active', () => {
+      useVideoMakerStore.getState().setConfig({
+        particleEffect: 'rain',
+        particleIntensity: 70,
+        lyricsText: '[00:01.00] First line\n[00:04.00] Second line',
+      });
+      useVideoMakerStore.getState().setRendering(true, 40);
+
+      render(<VideoMakerView />);
+
+      const effectGroup = screen.getByRole('group', { name: /Particle effect/i });
+      for (const btn of within(effectGroup).getAllByRole('button')) {
+        expect(btn).toBeDisabled();
+      }
+      expect(screen.getByLabelText('Particle intensity')).toBeDisabled();
+
+      expect(screen.getByRole('button', { name: /Upload \.lrc \/ \.srt/i })).toBeDisabled();
+      expect(screen.getByLabelText('Synced lyrics (.lrc or .srt)')).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Clear$/i })).toBeDisabled();
+      expect(screen.getByLabelText(/Auto-Sync to Nightcore Speed/i)).toBeDisabled();
+      expect(screen.getByLabelText('Lyrics timing offset')).toBeDisabled();
+
+      const positionGroup = screen.getByRole('group', { name: /Lyrics position/i });
+      for (const btn of within(positionGroup).getAllByRole('button')) {
+        expect(btn).toBeDisabled();
+      }
+    });
+
+    it('warns via toast when uploading an oversized lyrics file (>2 MB) or when reading fails', async () => {
+      render(<VideoMakerView />);
+      const input = screen.getByLabelText('Upload lyrics file');
+
+      const oversized = new File(['x'], 'huge.lrc', { type: 'text/plain' });
+      Object.defineProperty(oversized, 'size', { value: 2 * 1024 * 1024 + 1 });
+      fireEvent.change(input, { target: { files: [oversized] } });
+
+      await waitFor(() => {
+        expect(
+          useUiStore
+            .getState()
+            .toasts.some((t) => t.variant === 'warning' && /too large/i.test(t.message)),
+        ).toBe(true);
+      });
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+
+      useUiStore.getState().clearToasts();
+      const unreadable = new File(['[00:01.00] Hello'], 'broken.lrc', { type: 'text/plain' });
+      Object.defineProperty(unreadable, 'text', {
+        value: vi.fn().mockRejectedValue(new Error('read error')),
+      });
+      fireEvent.change(input, { target: { files: [unreadable] } });
+
+      await waitFor(() => {
+        expect(
+          useUiStore
+            .getState()
+            .toasts.some((t) => t.variant === 'warning' && /could not read/i.test(t.message)),
+        ).toBe(true);
+      });
+      expect(useVideoMakerStore.getState().config.lyricsText).toBe('');
+    });
   });
 });

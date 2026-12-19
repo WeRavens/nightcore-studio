@@ -1,11 +1,20 @@
 import type {
+  ParticleEffect,
   VideoConfig,
   VisualizerColorScheme,
   VisualizerConfig,
   VisualizerMode,
 } from '../types/studio';
+import { drawParticleLayer } from './particleLayer';
 
 export type VideoTextPosition = VideoConfig['textPosition'];
+export type LyricsPosition = NonNullable<VideoConfig['lyricsPosition']>;
+
+export interface ActiveLyricOverlay {
+  currentText: string;
+  nextText?: string;
+  progress?: number;
+}
 
 export interface VisualizerFrameInput {
   width: number;
@@ -21,6 +30,10 @@ export interface VisualizerFrameInput {
   subtitle?: string;
   textPosition?: VideoTextPosition;
   isPlaying?: boolean;
+  particleEffect?: ParticleEffect;
+  particleIntensity?: number;
+  activeLyric?: ActiveLyricOverlay | null;
+  lyricsPosition?: LyricsPosition;
 }
 
 interface ColorPalette {
@@ -256,6 +269,115 @@ function safeSetLineDash(ctx: CanvasRenderingContext2D, segments: number[]): voi
   }
 }
 
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  const safeW = Math.max(1, w);
+  const safeH = Math.max(1, h);
+  const r = Math.min(radius, safeW / 2, safeH / 2);
+
+  if (typeof ctx.roundRect === 'function') {
+    ctx.beginPath();
+    ctx.roundRect(x, y, safeW, safeH, r);
+    return;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + safeW - r, y);
+  ctx.quadraticCurveTo(x + safeW, y, x + safeW, y + r);
+  ctx.lineTo(x + safeW, y + safeH - r);
+  ctx.quadraticCurveTo(x + safeW, y + safeH, x + safeW - r, y + safeH);
+  ctx.lineTo(x + r, y + safeH);
+  ctx.quadraticCurveTo(x, y + safeH, x, y + safeH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function measureTextWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  fontSize: number,
+): number {
+  if (typeof ctx.measureText === 'function') {
+    const measured = ctx.measureText(text);
+    if (measured && Number.isFinite(measured.width)) {
+      return measured.width;
+    }
+  }
+  return text.length * fontSize * 0.56;
+}
+
+function pushBrokenLongWord(
+  lines: string[],
+  word: string,
+  maxWidth: number,
+  fontSize: number,
+  ctx: CanvasRenderingContext2D,
+): string {
+  let chunk = '';
+  for (const ch of word) {
+    const nextChunk = chunk + ch;
+    if (chunk && measureTextWidth(ctx, nextChunk, fontSize) > maxWidth) {
+      lines.push(chunk);
+      chunk = ch;
+    } else {
+      chunk = nextChunk;
+    }
+  }
+  return chunk;
+}
+
+function wrapLyricLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+): string[] {
+  const safeMaxWidth = Math.max(fontSize, maxWidth);
+  const result: string[] = [];
+  const paragraphs = text.replace(/\r\n?/g, '\n').split('\n');
+
+  for (const rawParagraph of paragraphs) {
+    const paragraph = rawParagraph.trim();
+    if (!paragraph) {
+      continue;
+    }
+
+    const words = paragraph.split(/\s+/);
+    let currentLine = '';
+
+    for (const word of words) {
+      const candidate = currentLine ? `${currentLine} ${word}` : word;
+      if (measureTextWidth(ctx, candidate, fontSize) <= safeMaxWidth) {
+        currentLine = candidate;
+      } else if (measureTextWidth(ctx, word, fontSize) > safeMaxWidth) {
+        if (currentLine) {
+          result.push(currentLine);
+        }
+        currentLine = pushBrokenLongWord(result, word, safeMaxWidth, fontSize, ctx);
+      } else {
+        if (currentLine) {
+          result.push(currentLine);
+        }
+        currentLine = word;
+      }
+    }
+
+    if (currentLine) {
+      result.push(currentLine);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Shared 5-mode Canvas 2D audio visualizer renderer used by both the live Editor
  * (`VisualizerCanvas`) and the offline Music Video Maker (`videoExporter`).
@@ -340,6 +462,18 @@ export class VisualizerRenderer {
         artworkInfo,
       );
 
+      if (input.particleEffect && input.particleEffect !== 'none') {
+        drawParticleLayer(ctx, {
+          width,
+          height,
+          timeSeconds,
+          bassEnergy: this.smoothedBass,
+          effect: input.particleEffect,
+          intensity: input.particleIntensity ?? 50,
+          colorScheme: config.colorScheme,
+        });
+      }
+
       if (hasText) {
         this.drawTextOverlay(
           ctx,
@@ -349,6 +483,20 @@ export class VisualizerRenderer {
           input.subtitle?.trim() ?? '',
           textPosition,
           palette,
+        );
+      }
+
+      if (input.activeLyric && input.activeLyric.currentText.trim().length > 0) {
+        this.drawLyricsOverlay(
+          ctx,
+          width,
+          height,
+          input.activeLyric,
+          input.lyricsPosition ?? 'bottom',
+          palette,
+          hasTitle,
+          hasSubtitle,
+          textPosition,
         );
       }
     } finally {
@@ -1072,5 +1220,145 @@ export class VisualizerRenderer {
     ctx.fillRect(centerX - barW / 2, barY, barW, barH);
 
     ctx.restore();
+  }
+
+  private drawLyricsOverlay(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    activeLyric: ActiveLyricOverlay,
+    lyricsPosition: LyricsPosition,
+    palette: ColorPalette,
+    hasTitle: boolean,
+    hasSubtitle: boolean,
+    textPosition: VideoTextPosition,
+  ): void {
+    const currentText = activeLyric.currentText.trim();
+    if (!currentText) {
+      return;
+    }
+
+    const minDim = Math.min(width, height);
+    const isPortrait = height > width;
+    const maxPillWidth = Math.max(40, width * 0.84);
+    const pillPadX = Math.round(clamp(minDim * 0.032, 14, 30));
+    const pillPadY = Math.round(clamp(minDim * 0.02, 10, 20));
+    const maxTextWidth = Math.max(24, maxPillWidth - pillPadX * 2);
+
+    const currentFontSize = Math.round(clamp(minDim * (isPortrait ? 0.044 : 0.038), 16, 36));
+    const nextFontSize = Math.round(clamp(currentFontSize * 0.62, 11, 22));
+    const currentLineHeight = Math.round(currentFontSize * 1.28);
+    const nextLineHeight = Math.round(nextFontSize * 1.3);
+
+    const currentFont = `700 ${currentFontSize}px "Space Grotesk", system-ui, sans-serif`;
+    const nextFont = `500 ${nextFontSize}px "Inter", system-ui, sans-serif`;
+
+    ctx.save();
+    try {
+      ctx.font = currentFont;
+      const currentLines = wrapLyricLines(ctx, currentText, maxTextWidth, currentFontSize);
+      if (currentLines.length === 0) {
+        return;
+      }
+
+      let maxMeasuredWidth = 0;
+      for (const line of currentLines) {
+        maxMeasuredWidth = Math.max(
+          maxMeasuredWidth,
+          measureTextWidth(ctx, line, currentFontSize),
+        );
+      }
+
+      const rawNextText = activeLyric.nextText?.trim() ?? '';
+      let nextLines: string[] = [];
+      if (rawNextText) {
+        ctx.font = nextFont;
+        const wrappedNext = wrapLyricLines(ctx, rawNextText, maxTextWidth, nextFontSize);
+        if (wrappedNext.length > 2) {
+          nextLines = [wrappedNext[0], `${wrappedNext[1]}…`];
+        } else {
+          nextLines = wrappedNext;
+        }
+        for (const line of nextLines) {
+          maxMeasuredWidth = Math.max(
+            maxMeasuredWidth,
+            measureTextWidth(ctx, line, nextFontSize),
+          );
+        }
+      }
+
+      const sectionGap = nextLines.length > 0 ? Math.round(currentFontSize * 0.28) : 0;
+      const pillW = Math.min(maxPillWidth, Math.max(80, maxMeasuredWidth + pillPadX * 2));
+      const pillH =
+        currentLines.length * currentLineHeight +
+        sectionGap +
+        nextLines.length * nextLineHeight +
+        pillPadY * 2;
+      const pillX = (width - pillW) / 2;
+
+      const hasText = hasTitle || hasSubtitle;
+      const titleSize = Math.round(clamp(minDim * 0.048, 16, 54));
+      const subtitleSize = Math.round(clamp(minDim * 0.026, 12, 28));
+      const textPadY = Math.max(20, height * 0.055);
+      const titleBlockReserve =
+        textPadY +
+        (hasTitle ? titleSize : 0) +
+        (hasSubtitle ? Math.round(subtitleSize * 1.55) : 0) +
+        Math.round(minDim * 0.048);
+      const edgeMargin = Math.max(18, height * 0.055);
+
+      let pillY: number;
+      if (lyricsPosition === 'top') {
+        pillY = hasText && textPosition === 'top' ? titleBlockReserve : edgeMargin;
+      } else if (lyricsPosition === 'center') {
+        pillY = (height - pillH) / 2;
+      } else {
+        pillY =
+          height -
+          pillH -
+          (hasText && textPosition === 'bottom' ? titleBlockReserve : edgeMargin);
+      }
+      pillY = clamp(pillY, 8, Math.max(8, height - pillH - 8));
+
+      const cornerRadius = Math.min(pillH / 2, Math.round(clamp(minDim * 0.026, 12, 24)));
+      traceRoundedRect(ctx, pillX, pillY, pillW, pillH, cornerRadius);
+      ctx.fillStyle = 'rgba(5, 8, 17, 0.62)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = Math.max(1, minDim * 0.002);
+      ctx.stroke();
+
+      const centerX = width / 2;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      let cursorY = pillY + pillPadY + currentLineHeight / 2;
+      ctx.font = currentFont;
+      ctx.fillStyle = TEXT_PRIMARY;
+      ctx.shadowColor = palette.glowRgba;
+      ctx.shadowBlur = Math.max(6, minDim * 0.016);
+      for (const line of currentLines) {
+        ctx.fillText(line, centerX, cursorY, maxTextWidth);
+        cursorY += currentLineHeight;
+      }
+
+      if (nextLines.length > 0) {
+        cursorY =
+          pillY +
+          pillPadY +
+          currentLines.length * currentLineHeight +
+          sectionGap +
+          nextLineHeight / 2;
+        ctx.shadowBlur = 0;
+        ctx.font = nextFont;
+        ctx.fillStyle = TEXT_SECONDARY;
+        for (const line of nextLines) {
+          ctx.fillText(line, centerX, cursorY, maxTextWidth);
+          cursorY += nextLineHeight;
+        }
+      }
+    } finally {
+      ctx.restore();
+    }
   }
 }

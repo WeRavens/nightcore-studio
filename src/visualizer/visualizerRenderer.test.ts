@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type {
+  ParticleEffect,
   VisualizerColorScheme,
   VisualizerConfig,
   VisualizerMode,
 } from '../types/studio';
 import { VisualizerRenderer, type VisualizerFrameInput } from './visualizerRenderer';
+import { drawParticleLayer } from './particleLayer';
 
 interface RecordedCanvasMock {
   ctx: CanvasRenderingContext2D;
   colorsUsed: string[];
   fillTextCalls: Array<{ text: string; x: number; y: number; maxWidth?: number }>;
+  callLog: string[];
   drawImageCalls: number;
   filterHistory: string[];
   saveDepth: () => number;
@@ -19,6 +22,7 @@ interface RecordedCanvasMock {
 function createMockCanvasContext(): RecordedCanvasMock {
   const colorsUsed: string[] = [];
   const fillTextCalls: Array<{ text: string; x: number; y: number; maxWidth?: number }> = [];
+  const callLog: string[] = [];
   const filterHistory: string[] = [];
   let drawImageCalls = 0;
   let saveCount = 0;
@@ -42,6 +46,7 @@ function createMockCanvasContext(): RecordedCanvasMock {
           throw new RangeError(`Gradient offset out of range: ${offset}`);
         }
         recordColor(color);
+        callLog.push(`stop:${offset}:${color}`);
       }),
     };
     return gradient as unknown as CanvasGradient;
@@ -58,17 +63,28 @@ function createMockCanvasContext(): RecordedCanvasMock {
   const mock = {
     save: vi.fn(() => {
       saveCount++;
+      callLog.push('save');
     }),
     restore: vi.fn(() => {
       restoreCount++;
+      callLog.push('restore');
     }),
-    translate: vi.fn((x: number, y: number) => assertFiniteNumbers(x, y)),
+    translate: vi.fn((x: number, y: number) => {
+      assertFiniteNumbers(x, y);
+      callLog.push(`translate:${x}:${y}`);
+    }),
     scale: vi.fn((x: number, y: number) => assertFiniteNumbers(x, y)),
     rotate: vi.fn((angle: number) => assertFiniteNumbers(angle)),
-    beginPath: vi.fn(),
-    closePath: vi.fn(),
-    moveTo: vi.fn((x: number, y: number) => assertFiniteNumbers(x, y)),
-    lineTo: vi.fn((x: number, y: number) => assertFiniteNumbers(x, y)),
+    beginPath: vi.fn(() => callLog.push('beginPath')),
+    closePath: vi.fn(() => callLog.push('closePath')),
+    moveTo: vi.fn((x: number, y: number) => {
+      assertFiniteNumbers(x, y);
+      callLog.push(`moveTo:${x}:${y}`);
+    }),
+    lineTo: vi.fn((x: number, y: number) => {
+      assertFiniteNumbers(x, y);
+      callLog.push(`lineTo:${x}:${y}`);
+    }),
     quadraticCurveTo: vi.fn((cpx: number, cpy: number, x: number, y: number) =>
       assertFiniteNumbers(cpx, cpy, x, y),
     ),
@@ -81,27 +97,31 @@ function createMockCanvasContext(): RecordedCanvasMock {
       if (r < 0) {
         throw new RangeError(`Negative arc radius: ${r}`);
       }
+      callLog.push(`arc:${x}:${y}:${r}:${start}:${end}`);
     }),
     rect: vi.fn((x: number, y: number, w: number, h: number) =>
       assertFiniteNumbers(x, y, w, h),
     ),
     // Deliberately omit roundRect on some calls or include it? Include as a function to verify safe invocation,
     // and we also test without roundRect in a dedicated test.
-    roundRect: vi.fn((x: number, y: number, w: number, h: number) =>
-      assertFiniteNumbers(x, y, w, h),
-    ),
+    roundRect: vi.fn((x: number, y: number, w: number, h: number) => {
+      assertFiniteNumbers(x, y, w, h);
+      callLog.push(`roundRect:${x}:${y}:${w}:${h}`);
+    }),
     clip: vi.fn(),
-    fill: vi.fn(),
-    stroke: vi.fn(),
-    fillRect: vi.fn((x: number, y: number, w: number, h: number) =>
-      assertFiniteNumbers(x, y, w, h),
-    ),
+    fill: vi.fn(() => callLog.push('fill')),
+    stroke: vi.fn(() => callLog.push('stroke')),
+    fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+      assertFiniteNumbers(x, y, w, h);
+      callLog.push(`fillRect:${x}:${y}:${w}:${h}`);
+    }),
     clearRect: vi.fn((x: number, y: number, w: number, h: number) =>
       assertFiniteNumbers(x, y, w, h),
     ),
     fillText: vi.fn((text: string, x: number, y: number, maxWidth?: number) => {
       assertFiniteNumbers(x, y);
       fillTextCalls.push({ text, x, y, maxWidth });
+      callLog.push(`fillText:${text}:${x}:${y}`);
     }),
     measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
     drawImage: vi.fn((_img: CanvasImageSource, ...args: number[]) => {
@@ -136,6 +156,9 @@ function createMockCanvasContext(): RecordedCanvasMock {
     set fillStyle(val: string | CanvasGradient | CanvasPattern) {
       currentFillStyle = val;
       recordColor(val);
+      if (typeof val === 'string') {
+        callLog.push(`fillStyle:${val}`);
+      }
     },
     get strokeStyle() {
       return currentStrokeStyle;
@@ -143,6 +166,9 @@ function createMockCanvasContext(): RecordedCanvasMock {
     set strokeStyle(val: string | CanvasGradient | CanvasPattern) {
       currentStrokeStyle = val;
       recordColor(val);
+      if (typeof val === 'string') {
+        callLog.push(`strokeStyle:${val}`);
+      }
     },
     get shadowColor() {
       return currentShadowColor;
@@ -150,6 +176,7 @@ function createMockCanvasContext(): RecordedCanvasMock {
     set shadowColor(val: string) {
       currentShadowColor = val;
       recordColor(val);
+      callLog.push(`shadowColor:${val}`);
     },
     get filter() {
       return currentFilter;
@@ -164,6 +191,7 @@ function createMockCanvasContext(): RecordedCanvasMock {
     ctx: mock as unknown as CanvasRenderingContext2D,
     colorsUsed,
     fillTextCalls,
+    callLog,
     get drawImageCalls() {
       return drawImageCalls;
     },
@@ -392,5 +420,184 @@ describe('VisualizerRenderer', () => {
         }
       }
     }
+  });
+
+  it('renders rain, snow, and sparks particles deterministically without purple colors', () => {
+    const freq = new Uint8Array(1024).fill(180);
+    const wave = new Uint8Array(2048).fill(160);
+    const purpleHexPattern = /#(a855f7|9333ea|7e22ce|8b5cf6|c084fc|d946ef|6366f1|4f46e5|a78bfa|7c3aed)/i;
+    const effects: ParticleEffect[] = ['rain', 'snow', 'sparks'];
+
+    const baselineMock = createMockCanvasContext();
+    new VisualizerRenderer().renderFrame(baselineMock.ctx, {
+      width: 1280,
+      height: 720,
+      frequencyData: freq,
+      timeDomainData: wave,
+      config: makeConfig({ mode: 'spectrum', colorScheme: 'dual-glow' }),
+      timeSeconds: 3.4,
+      particleEffect: 'none',
+      particleIntensity: 80,
+    });
+
+    for (const effect of effects) {
+      const firstMock = createMockCanvasContext();
+      const secondMock = createMockCanvasContext();
+      const frameInput: VisualizerFrameInput = {
+        width: 1280,
+        height: 720,
+        frequencyData: freq,
+        timeDomainData: wave,
+        config: makeConfig({ mode: 'spectrum', colorScheme: 'dual-glow' }),
+        timeSeconds: 3.4,
+        particleEffect: effect,
+        particleIntensity: 80,
+      };
+
+      expect(() => new VisualizerRenderer().renderFrame(firstMock.ctx, frameInput)).not.toThrow();
+      expect(() => new VisualizerRenderer().renderFrame(secondMock.ctx, frameInput)).not.toThrow();
+
+      expect(firstMock.saveDepth()).toBe(0);
+      expect(secondMock.saveDepth()).toBe(0);
+      expect(firstMock.callLog.length).toBeGreaterThan(baselineMock.callLog.length);
+      expect(firstMock.callLog).toEqual(secondMock.callLog);
+
+      for (const color of firstMock.colorsUsed) {
+        expect(color).not.toMatch(purpleHexPattern);
+      }
+    }
+
+    // Zero intensity should match 'none'.
+    const zeroIntensityMock = createMockCanvasContext();
+    new VisualizerRenderer().renderFrame(zeroIntensityMock.ctx, {
+      width: 1280,
+      height: 720,
+      frequencyData: freq,
+      timeDomainData: wave,
+      config: makeConfig({ mode: 'spectrum', colorScheme: 'dual-glow' }),
+      timeSeconds: 3.4,
+      particleEffect: 'sparks',
+      particleIntensity: 0,
+    });
+    expect(zeroIntensityMock.callLog).toEqual(baselineMock.callLog);
+  });
+
+  it('keeps shadowBlur at 0 for rain, snow, and sparks using two-pass halo rendering', () => {
+    const effects: Array<'rain' | 'snow' | 'sparks'> = ['rain', 'snow', 'sparks'];
+    for (const effect of effects) {
+      const mock = createMockCanvasContext();
+      let maxShadowBlur = 0;
+      let shadowBlurVal = 8;
+      Object.defineProperty(mock.ctx, 'shadowBlur', {
+        get: () => shadowBlurVal,
+        set: (value: number) => {
+          shadowBlurVal = value;
+          if (value > maxShadowBlur) {
+            maxShadowBlur = value;
+          }
+        },
+      });
+      drawParticleLayer(mock.ctx, {
+        width: 1280,
+        height: 720,
+        timeSeconds: 2.1,
+        bassEnergy: 0.7,
+        effect,
+        intensity: 80,
+        colorScheme: 'dual-glow',
+      });
+      expect(maxShadowBlur).toBe(0);
+      expect(mock.ctx.shadowBlur).toBe(0);
+      expect(mock.saveDepth()).toBe(0);
+      expect(mock.callLog.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('renders multi-line activeLyric overlay cleanly on 16:9 and 9:16 with balanced save/restore and no purple colors', () => {
+    const renderer = new VisualizerRenderer();
+    const freq = new Uint8Array(1024).fill(150);
+    const wave = new Uint8Array(2048).fill(150);
+    const purpleHexPattern = /#(a855f7|9333ea|7e22ce|8b5cf6|c084fc|d946ef|6366f1|4f46e5|a78bfa|7c3aed)/i;
+
+    const sizes: Array<{ width: number; height: number }> = [
+      { width: 1280, height: 720 },
+      { width: 720, height: 1280 },
+    ];
+
+    for (const { width, height } of sizes) {
+      const mock = createMockCanvasContext();
+      expect(() =>
+        renderer.renderFrame(mock.ctx, {
+          width,
+          height,
+          frequencyData: freq,
+          timeDomainData: wave,
+          config: makeConfig({ mode: 'circular', colorScheme: 'cyan-ice' }),
+          title: 'Starlight Drive',
+          subtitle: '165 BPM • 1.25x',
+          textPosition: 'bottom',
+          activeLyric: {
+            currentText:
+              'Running through the electric midnight sky\nChasing every neon echo as the rhythm starts to fly',
+            nextText: 'We never slow down tonight',
+            progress: 0.5,
+          },
+          lyricsPosition: 'bottom',
+        }),
+      ).not.toThrow();
+
+      expect(mock.saveDepth()).toBe(0);
+      for (const color of mock.colorsUsed) {
+        expect(color).not.toMatch(purpleHexPattern);
+      }
+
+      const titleCall = mock.fillTextCalls.find((c) => c.text === 'Starlight Drive');
+      const nextCall = mock.fillTextCalls.find((c) => c.text === 'We never slow down tonight');
+      const lyricLineCalls = mock.fillTextCalls.filter(
+        (c) =>
+          c.text !== 'Starlight Drive' &&
+          c.text !== '165 BPM • 1.25x' &&
+          c.text !== 'We never slow down tonight',
+      );
+
+      expect(titleCall).toBeDefined();
+      expect(nextCall).toBeDefined();
+      expect(lyricLineCalls.length).toBeGreaterThanOrEqual(2);
+      for (const line of lyricLineCalls) {
+        expect(line.maxWidth).toBeLessThanOrEqual(width * 0.84);
+      }
+      // Next preview sits below active lyric lines, and the whole bottom lyrics pill clears the title block.
+      expect(nextCall!.y).toBeGreaterThan(lyricLineCalls[lyricLineCalls.length - 1].y);
+      expect(nextCall!.y).toBeLessThan(titleCall!.y);
+    }
+
+    // Verify top and center positions place lyrics above/around center respectively.
+    const topMock = createMockCanvasContext();
+    renderer.renderFrame(topMock.ctx, {
+      width: 1280,
+      height: 720,
+      frequencyData: freq,
+      timeDomainData: wave,
+      config: makeConfig(),
+      activeLyric: { currentText: 'Top Lyric Line' },
+      lyricsPosition: 'top',
+    });
+    const topLyric = topMock.fillTextCalls.find((c) => c.text === 'Top Lyric Line');
+    expect(topLyric).toBeDefined();
+    expect(topLyric!.y).toBeLessThan(360);
+
+    const centerMock = createMockCanvasContext();
+    renderer.renderFrame(centerMock.ctx, {
+      width: 1280,
+      height: 720,
+      frequencyData: freq,
+      timeDomainData: wave,
+      config: makeConfig(),
+      activeLyric: { currentText: 'Center Lyric Line' },
+      lyricsPosition: 'center',
+    });
+    const centerLyric = centerMock.fillTextCalls.find((c) => c.text === 'Center Lyric Line');
+    expect(centerLyric).toBeDefined();
+    expect(Math.abs(centerLyric!.y - 360)).toBeLessThan(40);
   });
 });

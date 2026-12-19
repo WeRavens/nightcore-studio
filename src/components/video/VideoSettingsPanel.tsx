@@ -1,12 +1,18 @@
-import { useId } from 'react';
+import { useId, useMemo, useRef, type ChangeEvent } from 'react';
 import {
   AlertCircle,
+  Ban,
+  CloudRain,
+  FileText,
   Film,
   Loader2,
   Monitor,
   Smartphone,
+  Snowflake,
   Sparkles,
+  Trash2,
   Type,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import {
@@ -15,12 +21,16 @@ import {
 } from '../../export/videoCapabilities';
 import type { VideoExportStage } from '../../export/videoExporter';
 import { useAudioStore } from '../../stores/audioStore';
+import { useUiStore } from '../../stores/uiStore';
 import { useVideoMakerStore } from '../../stores/videoMakerStore';
 import type {
+  ParticleEffect,
   VideoAspectRatio,
   VideoFps,
   VideoResolution,
 } from '../../types/studio';
+import { parseLyrics } from '../../video/lyricsParser';
+import { StudioSlider } from '../editor/StudioSlider';
 import {
   VisualizerBackdropControls,
   VisualizerModeBar,
@@ -49,6 +59,17 @@ const ASPECT_OPTIONS: ReadonlyArray<{
 
 const RESOLUTION_OPTIONS: ReadonlyArray<VideoResolution> = ['720p', '1080p'];
 const FPS_OPTIONS: ReadonlyArray<VideoFps> = [30, 60];
+const PARTICLE_OPTIONS: ReadonlyArray<{
+  value: ParticleEffect;
+  label: string;
+}> = [
+  { value: 'none', label: 'None' },
+  { value: 'rain', label: 'Rain' },
+  { value: 'snow', label: 'Snow' },
+  { value: 'sparks', label: 'Glow Sparks' },
+];
+const LYRICS_POSITION_OPTIONS = ['top', 'center', 'bottom'] as const;
+const MAX_LYRICS_FILE_BYTES = 2 * 1024 * 1024;
 
 function getRenderStageLabel(stage: VideoExportStage | null): string {
   switch (stage) {
@@ -112,6 +133,9 @@ export function VideoSettingsPanel({
   const titleId = useId();
   const subtitleId = useId();
   const libraryCheckboxId = useId();
+  const lyricsTextareaId = useId();
+  const lyricsSyncId = useId();
+  const lyricsInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasAudio = useAudioStore((state) => Boolean(state.buffer));
 
@@ -119,6 +143,53 @@ export function VideoSettingsPanel({
   const isRendering = useVideoMakerStore((state) => state.isRendering);
   const renderProgress = useVideoMakerStore((state) => state.renderProgress);
   const setConfig = useVideoMakerStore((state) => state.setConfig);
+
+  const particleEffect = config.particleEffect ?? 'none';
+  const particleIntensity = Math.min(100, Math.max(0, config.particleIntensity ?? 60));
+  const lyricsText = config.lyricsText ?? '';
+  const lyricsSyncToSpeed = config.lyricsSyncToSpeed ?? true;
+  const rawLyricsOffsetSec = Math.min(5, Math.max(-5, config.lyricsOffsetSec ?? 0));
+  const lyricsOffsetSec = Math.abs(rawLyricsOffsetSec) < 0.001 ? 0 : rawLyricsOffsetSec;
+  const lyricsPosition = config.lyricsPosition ?? 'bottom';
+  const formattedLyricsOffset = `${lyricsOffsetSec > 0 ? '+' : ''}${lyricsOffsetSec.toFixed(1)}s`;
+
+  const lyricsCues = useMemo(
+    () => (lyricsText ? parseLyrics(lyricsText) : []),
+    [lyricsText],
+  );
+
+  const handleLyricsFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    if (file.size > MAX_LYRICS_FILE_BYTES) {
+      useUiStore
+        .getState()
+        .addToast('Lyrics file is too large (max 2 MB).', 'warning');
+      return;
+    }
+    try {
+      const text =
+        typeof file.text === 'function'
+          ? await file.text()
+          : await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () =>
+                reject(reader.error ?? new Error('Failed to read lyrics file.'));
+              reader.readAsText(file);
+            });
+      setConfig({ lyricsText: text });
+    } catch {
+      // Keep existing lyrics intact if reading fails.
+      useUiStore
+        .getState()
+        .addToast('Could not read lyrics file.', 'warning');
+    }
+  };
 
   const dims = getVideoDimensions(config.aspectRatio, config.resolution);
   const strategyBadge = formatStrategyBadge(strategy);
@@ -274,6 +345,65 @@ export function VideoSettingsPanel({
         <VisualizerBackdropControls disabled={isRendering} />
       </div>
 
+      {/* Particle Atmosphere */}
+      <div className="space-y-3 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#111B30]/75 p-4">
+        <div className="flex items-center gap-2">
+          <CloudRain className="h-3.5 w-3.5 text-[#22D3EE]" />
+          <span className="font-display text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
+            Particle Atmosphere
+          </span>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Particle effect"
+          className="grid grid-cols-2 gap-2"
+        >
+          {PARTICLE_OPTIONS.map((option) => {
+            const active = particleEffect === option.value;
+            const Icon =
+              option.value === 'none'
+                ? Ban
+                : option.value === 'rain'
+                  ? CloudRain
+                  : option.value === 'snow'
+                    ? Snowflake
+                    : Sparkles;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={isRendering}
+                aria-pressed={active}
+                onClick={() => setConfig({ particleEffect: option.value })}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45 ${
+                  active
+                    ? 'border-[#22D3EE]/70 bg-[#2563EB]/20 text-[#22D3EE] shadow-[0_0_16px_rgba(37,99,235,0.2)]'
+                    : 'border-[rgba(56,189,248,0.14)] bg-[#050811] text-[#94A3B8] hover:border-[#3B82F6]/50 hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {particleEffect !== 'none' && (
+          <StudioSlider
+            label="Intensity"
+            ariaLabel="Particle intensity"
+            value={particleIntensity}
+            min={0}
+            max={100}
+            step={1}
+            disabled={isRendering}
+            displayValue={`${Math.round(particleIntensity)}%`}
+            onChange={(value) => setConfig({ particleIntensity: value })}
+          />
+        )}
+      </div>
+
       {/* Optional Text Overlay */}
       <div className="space-y-3 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#111B30]/75 p-4">
         <div className="flex items-center justify-between gap-2">
@@ -350,6 +480,139 @@ export function VideoSettingsPanel({
             />
           </div>
         </div>
+      </div>
+
+      {/* Synced Lyrics (.lrc / .srt) */}
+      <div className="space-y-3.5 rounded-xl border border-[rgba(56,189,248,0.12)] bg-[#111B30]/75 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileText className="h-3.5 w-3.5 text-[#3B82F6]" />
+            <span className="font-display text-xs font-semibold uppercase tracking-wider text-[#F1F5F9]">
+              Synced Lyrics (.lrc / .srt)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className={`font-mono-tech rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                lyricsCues.length > 0
+                  ? 'border-[#22D3EE]/35 bg-[#06B6D4]/10 text-[#22D3EE]'
+                  : 'border-[rgba(56,189,248,0.14)] bg-[#050811] text-[#94A3B8]'
+              }`}
+            >
+              {lyricsCues.length} {lyricsCues.length === 1 ? 'cue' : 'cues'}
+            </span>
+
+            {lyricsText.length > 0 && (
+              <button
+                type="button"
+                disabled={isRendering}
+                onClick={() => setConfig({ lyricsText: '' })}
+                className="inline-flex items-center gap-1 rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#050811] px-2 py-0.5 text-[11px] font-medium text-[#94A3B8] transition hover:border-red-400/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <input
+            ref={lyricsInputRef}
+            type="file"
+            accept=".lrc,.srt,.txt"
+            disabled={isRendering}
+            aria-label="Upload lyrics file"
+            onChange={(event) => {
+              void handleLyricsFileChange(event);
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isRendering}
+            onClick={() => lyricsInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#050811] px-3 py-1.5 text-xs font-medium text-[#F1F5F9] transition hover:border-[#22D3EE]/60 hover:text-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#22D3EE]" />
+            <span>Upload .lrc / .srt</span>
+          </button>
+
+          <div
+            role="group"
+            aria-label="Lyrics position"
+            className="inline-flex rounded-lg border border-[rgba(56,189,248,0.14)] bg-[#050811] p-0.5"
+          >
+            {LYRICS_POSITION_OPTIONS.map((pos) => {
+              const active = lyricsPosition === pos;
+              return (
+                <button
+                  key={pos}
+                  type="button"
+                  disabled={isRendering}
+                  aria-pressed={active}
+                  onClick={() => setConfig({ lyricsPosition: pos })}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium capitalize transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    active
+                      ? 'bg-[#2563EB]/25 text-[#22D3EE]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  {pos}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor={lyricsTextareaId} className="sr-only">
+            Synced lyrics (.lrc or .srt)
+          </label>
+          <textarea
+            id={lyricsTextareaId}
+            aria-label="Synced lyrics (.lrc or .srt)"
+            rows={4}
+            disabled={isRendering}
+            value={lyricsText}
+            onChange={(e) => setConfig({ lyricsText: e.target.value })}
+            placeholder={'[00:05.00] Paste .lrc or .srt lyrics here...\n[00:10.00] Auto-synced to your Nightcore speed'}
+            className="font-mono-tech w-full resize-y rounded-xl border border-[rgba(56,189,248,0.18)] bg-[#050811] px-3 py-2 text-xs leading-relaxed text-[#F1F5F9] placeholder-[#94A3B8]/50 outline-none focus:border-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        </div>
+
+        <label
+          htmlFor={lyricsSyncId}
+          className="flex cursor-pointer items-center justify-between rounded-xl border border-[rgba(56,189,248,0.14)] bg-[#050811]/70 px-3 py-2 text-xs"
+        >
+          <div>
+            <div className="font-medium text-[#F1F5F9]">Auto-Sync to Nightcore Speed</div>
+            <div className="text-[11px] text-[#94A3B8]">
+              Scale cue timestamps with current playback speed
+            </div>
+          </div>
+          <input
+            id={lyricsSyncId}
+            type="checkbox"
+            disabled={isRendering}
+            checked={lyricsSyncToSpeed}
+            onChange={(e) => setConfig({ lyricsSyncToSpeed: e.target.checked })}
+            className="h-4 w-4 accent-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        </label>
+
+        <StudioSlider
+          label="Timing Offset"
+          ariaLabel="Lyrics timing offset"
+          value={lyricsOffsetSec}
+          min={-5}
+          max={5}
+          step={0.1}
+          disabled={isRendering}
+          displayValue={formattedLyricsOffset}
+          onChange={(value) => setConfig({ lyricsOffsetSec: value })}
+        />
       </div>
 
       {/* Save to Library Checkbox */}
