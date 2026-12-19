@@ -339,8 +339,8 @@ describe('EditorView & VideoMakerView', () => {
       });
 
       const downloadSpy = vi
-        .spyOn(fileSaveAdapterModule, 'downloadBlob')
-        .mockImplementation(() => {});
+        .spyOn(fileSaveAdapterModule, 'saveExportedBlob')
+        .mockResolvedValue('download');
       const saveLibSpy = vi
         .spyOn(useLibraryStore.getState(), 'saveLibraryItem')
         .mockResolvedValue({
@@ -436,8 +436,8 @@ describe('EditorView & VideoMakerView', () => {
         },
       );
       const downloadSpy = vi
-        .spyOn(fileSaveAdapterModule, 'downloadBlob')
-        .mockImplementation(() => {});
+        .spyOn(fileSaveAdapterModule, 'saveExportedBlob')
+        .mockResolvedValue('download');
       const saveLibSpy = vi
         .spyOn(useLibraryStore.getState(), 'saveLibraryItem')
         .mockResolvedValue({
@@ -493,8 +493,8 @@ describe('EditorView & VideoMakerView', () => {
         height: 720,
       });
       const downloadSpy = vi
-        .spyOn(fileSaveAdapterModule, 'downloadBlob')
-        .mockImplementation(() => {});
+        .spyOn(fileSaveAdapterModule, 'saveExportedBlob')
+        .mockResolvedValue('download');
       vi.spyOn(useLibraryStore.getState(), 'saveLibraryItem').mockRejectedValue(
         new StorageQuotaError('Storage full'),
       );

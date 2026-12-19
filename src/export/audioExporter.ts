@@ -1,7 +1,7 @@
 import { renderTransformedAudio } from '../audio/offlineRenderer';
 import {
-  downloadBlob,
   saveBlobToDisk,
+  saveExportedBlob,
   writeBlobToFileHandle,
   type FileSaveMode,
   type FileSystemFileHandleLike,
@@ -209,8 +209,7 @@ export async function exportAudioProject(
         saveMode: 'picker',
       });
     } else {
-      downloadBlob(blob, resolvedFileName, mimeType);
-      saveOutcome = 'download';
+      saveOutcome = await saveExportedBlob(blob, resolvedFileName, mimeType);
     }
   }
 

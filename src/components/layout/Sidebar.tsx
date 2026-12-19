@@ -11,6 +11,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { isCapacitorNative, isTauriRuntime } from '../../platform/nativeBridge';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { NavRoute } from '../../types/studio';
@@ -55,6 +56,7 @@ export function Sidebar({
   const libraryCount = useLibraryStore((state) => state.libraryItems.length);
 
   const { usedBytes, quotaBytes } = storageUsage;
+  const isNative = isTauriRuntime() || isCapacitorNative();
   const usagePercent =
     quotaBytes > 0
       ? Math.min(100, Math.max(0, Math.round((usedBytes / quotaBytes) * 100)))
@@ -206,6 +208,17 @@ export function Sidebar({
               <span>{formatBytes(usedBytes)}</span>
               <span>{quotaBytes > 0 ? `of ${formatBytes(quotaBytes)}` : 'IndexedDB'}</span>
             </div>
+          </div>
+
+          <div className="mt-2.5 flex justify-center">
+            <a
+              href={isNative ? 'https://nightcore.weravens.com/privacy.html' : '/privacy.html'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-medium text-[#94A3B8] transition hover:text-[#22D3EE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE]"
+            >
+              Privacy Policy
+            </a>
           </div>
         </div>
       </aside>

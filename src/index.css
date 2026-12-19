@@ -48,6 +48,11 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+body {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 .font-display {
   font-family: var(--font-display);
 }

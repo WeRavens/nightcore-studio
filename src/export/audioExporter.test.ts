@@ -48,8 +48,8 @@ describe('exportAudioProject', () => {
       .spyOn(offlineRenderer, 'renderTransformedAudio')
       .mockResolvedValue(rendered);
     const downloadSpy = vi
-      .spyOn(fileSaveAdapter, 'downloadBlob')
-      .mockImplementation(() => {});
+      .spyOn(fileSaveAdapter, 'saveExportedBlob')
+      .mockResolvedValue('download');
     const saveLibSpy = vi.fn().mockResolvedValue({ id: 'lib-1' });
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
@@ -140,8 +140,8 @@ describe('exportAudioProject', () => {
     const rendered = createMockAudioBuffer(44100, 1000);
     vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
     const downloadSpy = vi
-      .spyOn(fileSaveAdapter, 'downloadBlob')
-      .mockImplementation(() => {});
+      .spyOn(fileSaveAdapter, 'saveExportedBlob')
+      .mockResolvedValue('download');
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
       saveLibraryItem: vi.fn().mockRejectedValue(new StorageQuotaError('Quota exceeded')),
@@ -167,8 +167,8 @@ describe('exportAudioProject', () => {
     const rendered = createMockAudioBuffer(44100, 4410);
     vi.spyOn(offlineRenderer, 'renderTransformedAudio').mockResolvedValue(rendered);
     const downloadSpy = vi
-      .spyOn(fileSaveAdapter, 'downloadBlob')
-      .mockImplementation(() => {});
+      .spyOn(fileSaveAdapter, 'saveExportedBlob')
+      .mockResolvedValue('download');
     const saveLibSpy = vi.fn().mockResolvedValue({ id: 'lib-flac' });
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
@@ -210,7 +210,7 @@ describe('exportAudioProject', () => {
   it('bypasses renderTransformedAudio when bypassEditorDsp is true and resamples only when sampleRate differs', async () => {
     const directBuffer = createMockAudioBuffer(44100, 2205);
     const renderSpy = vi.spyOn(offlineRenderer, 'renderTransformedAudio');
-    vi.spyOn(fileSaveAdapter, 'downloadBlob').mockImplementation(() => {});
+    vi.spyOn(fileSaveAdapter, 'saveExportedBlob').mockResolvedValue('download');
     vi.spyOn(useLibraryStore, 'getState').mockReturnValue({
       ...useLibraryStore.getState(),
       saveLibraryItem: vi.fn().mockResolvedValue({ id: 'lib-bypass' }),

@@ -7,7 +7,7 @@ import {
   type BatchItemResult,
   type BatchQueueItemInput,
 } from '../export/batchProcessor';
-import { downloadBlob } from '../storage/fileSaveAdapter';
+import { saveExportedBlob } from '../storage/fileSaveAdapter';
 import type {
   AudioExportFormat,
   EditorParams,
@@ -38,7 +38,7 @@ export interface BatchState {
   startBatch: () => Promise<void>;
   cancelBatch: () => void;
   downloadAllZip: () => Promise<void>;
-  downloadSingleItem: (id: string) => void;
+  downloadSingleItem: (id: string) => Promise<void>;
 }
 
 const fileMap = new Map<string, File | Blob>();
@@ -275,14 +275,14 @@ export const useBatchStore = create<BatchState>()((set, get) => ({
       return;
     }
     const zipBlob = await buildBatchZipBlob(completed);
-    downloadBlob(zipBlob, 'Nightcore Batch.zip', 'application/zip');
+    await saveExportedBlob(zipBlob, 'Nightcore Batch.zip', 'application/zip');
   },
 
-  downloadSingleItem: (id) => {
+  downloadSingleItem: async (id) => {
     const item = get().items.find((entry) => entry.id === id);
     if (!item || item.status !== 'done' || item.blob === null) {
       return;
     }
-    downloadBlob(item.blob, item.outputFileName, getAudioMimeType(item.format));
+    await saveExportedBlob(item.blob, item.outputFileName, getAudioMimeType(item.format));
   },
 }));

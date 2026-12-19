@@ -16,7 +16,7 @@ import {
   VideoExportCancelledError,
   type VideoExportStage,
 } from '../export/videoExporter';
-import { downloadBlob } from '../storage/fileSaveAdapter';
+import { saveExportedBlob } from '../storage/fileSaveAdapter';
 import { StorageQuotaError } from '../storage/studioStorage';
 import { useAudioStore } from '../stores/audioStore';
 import { useEditorStore } from '../stores/editorStore';
@@ -227,9 +227,27 @@ export function VideoMakerView() {
         }
       }
 
-      downloadBlob(result.blob, suggestedName, mimeType);
+      const saveOutcome = await saveExportedBlob(
+        result.blob,
+        suggestedName,
+        mimeType,
+      );
 
-      if (quotaWarning) {
+      if (saveOutcome === 'cancelled') {
+        if (quotaWarning) {
+          addToast(
+            'Export save cancelled. My Library storage is full.',
+            'warning',
+          );
+        } else if (savedToLibrary) {
+          addToast(
+            'Save cancelled. Video was still saved to My Library.',
+            'info',
+          );
+        } else {
+          addToast('Video save cancelled.', 'info');
+        }
+      } else if (quotaWarning) {
         addToast(
           `Downloaded ${result.format.toUpperCase()} (${formatBytes(result.blob.size)}), but My Library storage is full.`,
           'warning',
